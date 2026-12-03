@@ -2,18 +2,29 @@
 import type { AgentFeatures, AgentMode, PendantScreen } from '../store';
 
 /**
- * The hands-on part of the tour builds a real pick program on the current cell: home → above the part → down →
- * grab → back up → home. `build` names the two positions it uses; it is null when the cell has no such pair
- * (or has several arms), and the tour then only explains the editor.
+ * The tour runs on its own practice task (TOUR_TASK_ID), never on the user's real task, so it can teach grading:
+ * the hands-on part builds a pick program (home → above the part → down → grab → back up → home), grades it once
+ * half-built (a planned failure), then finishes it, runs it, and grades it again until it passes.
+ * `build` names the two positions it uses.
  */
+export const TOUR_TASK_ID = 'tour-practice';
+export const TOUR_BUILD: TourBuild = { approach: 'pick.approach', grasp: 'pick' };
 export interface TourBuild { approach: string; grasp: string }
 export interface TourCtx {
   mode: 'demo' | 'study'; agentMode: AgentMode; features: AgentFeatures; editor: 'blocks' | 'code'; screen: PendantScreen;
   build?: TourBuild | null;
   /** The program so far as tokens: `home`, `move:<target>`, `grip:open|close` (from the blocks or the code). */
   program?: string[];
-  /** A run has been started since this step began. */
+  /** A test run (Run, not Grade) has been started since this step began. */
   ran?: boolean;
+  /** A test run has started and finished since this step began. */
+  runDone?: boolean;
+  /** Grades finished since this step began (cancelled ones don't count), and how many of them failed / passed. */
+  graded?: number;
+  failedGrades?: number;
+  passedGrades?: number;
+  /** The latest grade of the practice task passed. */
+  lastGradePass?: boolean;
 }
 
 /** Is `want` a subsequence of the program (other blocks in between are fine)? */
@@ -36,6 +47,8 @@ export interface TourStep {
   waitFor?: (c: TourCtx) => boolean;
   waitHint?: string;
   when?: (c: TourCtx) => boolean;
+  /** Put the cell back to its starting state when the step begins (the program and positions are kept). */
+  resetCell?: boolean;
 }
 
 export const TOUR: TourStep[] = [
@@ -44,7 +57,7 @@ export const TOUR: TourStep[] = [
     body: (c) => `This short tour shows you around the robot cell and the teach pendant. It takes about three minutes.${c.mode === 'study' ? ' It isn’t timed — your first task starts when you finish.' : ''}`,
   },
   { id: 'cell', target: 'viewport', place: 'right', title: 'The robot cell', body: () => 'A live 3D simulation of the cobot and its workspace. Drag to orbit, scroll to zoom, and right-drag to pan.' },
-  { id: 'goals', target: 'goals', place: 'bottom', title: 'Your goals', body: () => 'Each task has goals. They turn green as you meet them — click here any time to read the full task.' },
+  { id: 'goals', target: 'goals', place: 'bottom', title: 'Your goals', body: () => 'Each task has goals. When you press **Grade**, each one turns green or red to show how you did. Click here any time to read the full task.' },
   { id: 'pendant', target: 'pendant', place: 'left', screen: 'home', title: 'The teach pendant', body: () => 'Real cobot programmers use a handheld teach pendant. This one works the same way: one screen at a time, with Home always a tap away.' },
   {
     id: 'open-jog', target: 'tile-jog', place: 'left', screen: 'home', title: 'Open Jog', body: () => 'Jog is how you move the robot by hand. Tap the Jog tile.',
@@ -87,6 +100,17 @@ export const TOUR: TourStep[] = [
     waitFor: (c) => hasSequence(c.program, SEQ(c.build!).slice(0, 4)), waitHint: 'Add the move down and Close gripper to continue',
   },
   {
+    id: 'grade-early', target: 'grade-key', place: 'top', title: 'Try grading it', when: (c) => !!c.build,
+    body: () => 'Your program grabs the part, but it doesn’t lift it or go home yet. Press **Grade** to see what happens when a task isn’t finished. Grade puts the part back where it started and runs your program from the top, so watch the cell.',
+    waitFor: (c) => !!c.graded, waitHint: 'Press Grade to continue',
+  },
+  {
+    id: 'grade-card', target: 'grade-card', place: 'top', title: 'Not passed yet, and that’s fine', when: (c) => !!c.build,
+    body: (c) => c.lastGradePass
+      ? 'It passed already: you were ahead of the tour! When a grade fails, a card like the success card shows each goal in **green** (met) or **red** (not met). Failing a grade costs nothing, so you can grade as often as you like.'
+      : 'This card shows each goal: **green** is met, **red** is not. The robot grabbed the part, but it never lifted it and went home. Failing a grade costs nothing: fix your program and grade again as often as you like.',
+  },
+  {
     id: 'build-lift', target: 'pendant-body', place: 'left', screen: 'program', title: 'Step 4: lift it and go home', when: (c) => !!c.build,
     body: (c) => c.editor === 'blocks'
       ? `Lift straight back up: another **Move to … straight line** to **${c.build!.approach}**. Finish with **Go home**. Your program is: Go home → Move to ${c.build!.approach} → Move to ${c.build!.grasp} → Close gripper → Move to ${c.build!.approach} → Go home.`
@@ -94,11 +118,24 @@ export const TOUR: TourStep[] = [
     waitFor: (c) => hasSequence(c.program, SEQ(c.build!)), waitHint: 'Add the lift and Go home to continue',
   },
   {
-    id: 'run', target: 'run-keys', place: 'top', title: 'Run it!', clip: (c) => (c.build ? undefined : 'run-program'),
+    id: 'run', target: 'run-keys', place: 'top', title: 'Test it with Run', clip: (c) => (c.build ? undefined : 'run-program'), resetCell: true,
     body: (c) => c.build
-      ? 'Press **Run** and watch the robot pick up the part. The block that is running lights up as it goes. **Step** runs one command at a time, and the red **Stop** halts the robot immediately.'
-      : 'These hardware keys run your program. **Step** runs one command at a time, and the red **Stop** halts the robot immediately. The running block lights up as it goes.',
-    waitFor: (c) => !c.build || !!c.ran, waitHint: 'Press Run to continue',
+      ? 'Before grading again, test your finished program. Press **Run** and watch: does the robot lift the part and bring it home? Run starts from wherever the cell is, so we put the part back for you. The running block lights up as it goes, **Step** runs one command at a time, and the red **Stop** halts the robot immediately.'
+      : 'These hardware keys run your program. **Step** runs one command at a time, and the red **Stop** halts the robot immediately. Running is for testing: when you are ready, **Grade** resets the cell and checks your program against the goals.',
+    waitFor: (c) => !c.build || !!c.runDone, waitHint: 'Press Run and let it finish to continue',
+  },
+  {
+    id: 'grade-pass', target: 'grade-key', place: 'top', title: 'Grade it when you’re confident', when: (c) => !!c.build,
+    body: (c) => `Did the robot lift the part and bring it home? If not, fix your program and **Run** it again. When you’re confident it works, press **Grade**.${(c.failedGrades ?? 0) >= 2
+      ? `\n\n**Here’s the fix:** ${c.editor === 'blocks'
+        ? `Go home → Move to ${c.build!.approach} → Move to ${c.build!.grasp} (straight line) → Close gripper → Move to ${c.build!.approach} (straight line) → Go home.`
+        : `\`robot.home()\`, \`robot.moveJ('${c.build!.approach}')\`, \`robot.moveL('${c.build!.grasp}')\`, \`gripper.close()\`, \`robot.moveL('${c.build!.approach}')\`, \`robot.home()\`, each with \`await\`.`}`
+      : (c.failedGrades ?? 0) === 1 ? '\n\nNot yet: look at the red goals on the card, fix that part, and try again.' : ''}`,
+    waitFor: (c) => !!c.passedGrades, waitHint: 'Press Grade and pass to continue',
+  },
+  {
+    id: 'passed', target: 'goals', place: 'bottom', title: 'Passed!', when: (c) => !!c.build,
+    body: () => 'Every goal is green. That’s how every task works: **Run** to test as often as you like, then **Grade** when you’re confident. Only a passing grade completes a task.',
   },
   {
     id: 'ai', target: 'agent-btn', place: 'bottom', title: 'Your AI partner', when: (c) => c.agentMode !== 'off',

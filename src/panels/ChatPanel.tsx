@@ -159,8 +159,9 @@ export function ChatPanel({ dragProps, onCollapse }: { dragProps: DragProps; onC
             return (
               <div key={m.id} className={`proposal ${p.status}`}>
                 <h4><Icon.sparkle width={14} height={14} /> Suggested {p.kind === 'blocks' ? 'blocks' : 'code change'}
-                  {p.dryRun && <span className={`chip ${p.dryRun.outcome === 'completed' && p.dryRun.passed === p.dryRun.total ? 'leaf' : 'amber'}`} style={{ marginLeft: 'auto', height: 20, fontSize: 11 }}>
-                    test run: {p.dryRun.outcome === 'completed' ? `${p.dryRun.passed}/${p.dryRun.total} goals` : p.dryRun.outcome}</span>}
+                  {p.dryRun && <span className={`chip ${p.dryRun.outcome === 'completed' ? 'leaf' : 'amber'}`} style={{ marginLeft: 'auto', height: 20, fontSize: 11 }}
+                    title="A test run on a hidden copy of the cell. Goals are only checked when you press Grade.">
+                    test run: {p.dryRun.outcome === 'completed' ? 'runs without faults' : p.dryRun.fault ?? p.dryRun.outcome}</span>}
                 </h4>
                 <p className="why">{p.explanation}</p>
                 {p.status === 'pending' ? (
@@ -206,7 +207,15 @@ export function ChatPanel({ dragProps, onCollapse }: { dragProps: DragProps; onC
 }
 
 export function askAboutFault() {
-  const f = useApp.getState().fault;
+  const st = useApp.getState();
+  const g = st.showGrade ? st.grades[st.taskId] : undefined;
+  if (g && !g.pass) {
+    const failed = g.goals.filter((x) => !x.pass).map((x) => x.label);
+    setAgentOpen(true);
+    void sendToAgent(`I pressed Grade and it did not pass${g.fault ? ` (the graded run stopped with ${g.fault.code}: “${g.fault.message}”)` : ''}.${failed.length ? ` Goals not met: ${failed.join('; ')}.` : ''} What is wrong and how do I fix it?`);
+    return;
+  }
+  const f = st.fault;
   if (!f) return;
   setAgentOpen(true);
   void sendToAgent(`My program stopped with ${f.code}${f.line ? ` at line ${f.line}` : ''}: “${f.message}”. What went wrong and how do I fix it?`);

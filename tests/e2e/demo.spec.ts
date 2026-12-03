@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { MOCK, app, clearStorage, mockRequests, openAgent, resetMock, runAndWait, setBlocks } from './helpers';
+import { MOCK, app, clearStorage, mockRequests, openAgent, resetMock, runAndWait, gradeAndWait, setBlocks } from './helpers';
 
 test('demo: no code needed, streamed answer, nothing logged, quota message, sim keeps working', async ({ page }) => {
   await clearStorage(page);
@@ -24,6 +24,8 @@ test('demo: no code needed, streamed answer, nothing logged, quota message, sim 
   await setBlocks(page, [{ home: true }, { move: 'place.approach' }, { move: 'bin.drop' }, { home: true }]);
   await runAndWait(page);
   expect(await app<string>(page, `return T.useApp.getState().lastTrace.outcome;`)).toBe('completed');
+  await expect(page.getByText('TASK COMPLETE')).toBeHidden(); // Run is practice: it never passes a task
+  await gradeAndWait(page);
   await expect(page.getByText('TASK COMPLETE')).toBeVisible();
 });
 

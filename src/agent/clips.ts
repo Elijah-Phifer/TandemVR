@@ -11,7 +11,7 @@ export const CLIPS: Clip[] = [
   { id: 'hand-guide', title: 'Hand guiding', about: 'Turn on Hand guide and drag the green handle at the gripper in the 3D view to pull the arm into place.' },
   { id: 'build-blocks', title: 'Building a block program', about: 'Blocks snap together top to bottom: Home, Move above, Move down (linear), Close gripper, Move up.' },
   { id: 'approach-retreat', title: 'Approach and retreat', about: 'Joint move to a point above the part, straight-line move down, grip, straight-line move back up.' },
-  { id: 'run-program', title: 'Running a program', about: 'Press Run on the pendant; the running block lights up and the goals tick off when they pass.' },
+  { id: 'run-program', title: 'Running a program', about: 'Press Run on the pendant to test a program; the running block lights up as it goes. (Goals are checked with Grade.)' },
   { id: 'conveyor-wait', title: 'Waiting for the conveyor', about: 'Wait for input part_present before picking, so the robot only reaches once a part has arrived.' },
   { id: 'loop-repeat', title: 'Repeating with a loop', about: 'A Repeat / For-each block runs the same pick-and-place several times, shifting the drop point each time.' },
   { id: 'fault-recover', title: 'Faults and recovery', about: 'A target out of reach stops the program before the robot moves. The fault card names the block; fix it and press Reset.' },

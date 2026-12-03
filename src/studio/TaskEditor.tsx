@@ -145,7 +145,7 @@ export function TaskEditor({ sourceId, onSaved }: { sourceId: string | null; onS
           ? <Field label="Robots"><span className="st-help">{scene!.robots!.map((r) => `${r.label} (${ARMS[r.armId]?.name ?? r.armId})`).join(' + ')} — set in the environment</span></Field>
           : <Field label="Robot"><Select value={d.armId} onChange={(v) => up((t) => { t.armId = v; })} options={Object.values(ARMS).map((a) => ({ value: a.id, label: a.name }))} /></Field>}
         <Field label="Programming with"><Select value={d.editor} onChange={(v) => up((t) => { t.editor = v; })} options={[{ value: 'blocks', label: 'Blocks' }, { value: 'code', label: 'JavaScript' }]} /></Field>
-        <Field label="Task passes when"><Select value={d.passOn} onChange={(v) => up((t) => { t.passOn = v; })} options={[{ value: 'run', label: 'a program run meets every goal' }, { value: 'live', label: 'the goals are met at any moment (e.g. by jogging)' }]} /></Field>
+        <Field label="Task passes when"><Select value={d.passOn} onChange={(v) => up((t) => { t.passOn = v; })} options={[{ value: 'run', label: 'Grade runs the program from the starting state and every goal passes' }, { value: 'live', label: 'Grade checks the cell as it is, no program (e.g. a taught position)' }]} /></Field>
         {d.editor === 'code'
           ? <Field label="Starter code" wide><Area mono rows={6} value={d.starter?.code} onChange={(v) => up((t) => { t.starter = v ? { code: v } : undefined; })} /></Field>
           : <StarterSteps value={d.starter?.steps as Step[] | undefined ?? (d.starter?.blocks?.length ? [{ home: true }] : undefined)} env={{ targets: posNames, inputs: scene?.io.inputs.map((i) => i.name) ?? [], outputs: scene?.io.outputs.map((o) => o.name) ?? [] }}

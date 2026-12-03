@@ -4,8 +4,8 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useApp, type Workspace } from '../store';
-import { TOUR, type TourBuild, type TourCtx, type TourStep } from './steps';
+import { updateWorkspace, useApp, type Workspace } from '../store';
+import { TOUR, TOUR_BUILD, TOUR_TASK_ID, type TourCtx, type TourStep } from './steps';
 import { workspaceJsonToSteps, type Step } from '../blocks/steps';
 import { Markdown } from '../ui/Markdown';
 import { agentFeatures, agentMode } from '../agent/controller';
@@ -31,8 +31,23 @@ type TourSnapshot = { taskId: string; ws?: Workspace; passed?: boolean; plan?: u
 let snapshot: TourSnapshot | null = null;
 function takeSnapshot() {
   const s = useApp.getState();
-  const id = s.taskId;
+  const id = s.taskId === TOUR_TASK_ID ? snapshot?.taskId ?? s.taskId : s.taskId;
   snapshot = { taskId: id, ws: s.workspaces[id] && structuredClone(s.workspaces[id]), passed: s.passed[id], plan: s.plans[id], chat: s.chats[id] };
+}
+/** Forget everything about the practice task (program, grades, pass, plan, chat), so every tour starts it fresh. */
+function clearPractice() {
+  const id = TOUR_TASK_ID;
+  const drop = <T,>(rec: Record<string, T>) => { const { [id]: _old, ...rest } = rec; void _old; return rest; };
+  useApp.getState().set((s) => ({ workspaces: drop(s.workspaces), grades: drop(s.grades), passed: drop(s.passed), plans: drop(s.plans), chats: drop(s.chats) }));
+}
+/** The tour happens on its own gradable practice task, in the editor the user's real task uses. */
+function enterPractice() {
+  const s = useApp.getState();
+  const editor = s.workspaces[s.taskId]?.editor ?? s.workspaces[snapshot?.taskId ?? '']?.editor;
+  clearPractice();
+  host.loadTask(TOUR_TASK_ID);
+  if (editor && editor !== useApp.getState().workspaces[TOUR_TASK_ID]?.editor) updateWorkspace({ editor });
+  useApp.getState().set((st) => ({ wsEpoch: st.wsEpoch + 1 }));
 }
 /** Demo: put the task back exactly as it was before the tour (program, positions, pass state, plan, chat) and reset the cell. */
 function restoreSnapshot() {
@@ -52,13 +67,14 @@ export function endTour(completed: boolean) {
   const st = useApp.getState();
   const t = st.tour;
   if (!t) return;
-  st.set({ tour: null, tourDone: true, pendantScreen: 'home', handGuide: false });
   logEvent('tour_end', { completed, required: t.required, lastStep: t.step, durationMs: Date.now() - startedAt });
-  if (!(t.required && st.mode === 'study')) { restoreSnapshot(); return; }
-  snapshot = null;
-  {
-    // The tour ran on the first task's cell: give the participant a fresh start and a full timer.
-    const taskId = st.taskId;
+  clearPractice();
+  // go back to the real task before the tour closes (the voice guide then introduces the right task)
+  if (!(t.required && st.mode === 'study')) restoreSnapshot();
+  else {
+    // The participant's first task: a fresh start and a full timer.
+    const taskId = snapshot?.taskId ?? st.taskId;
+    snapshot = null;
     st.set((s) => {
       const { [taskId]: _w, ...workspaces } = s.workspaces;
       const { [taskId]: _p, ...plans } = s.plans;
@@ -67,18 +83,11 @@ export function endTour(completed: boolean) {
     });
     host.loadTask(taskId);
     useApp.getState().set((s) => ({ wsEpoch: s.wsEpoch + 1 })); // the editors show the fresh program, not the tour's
-    void saveCheckpoint(true);
   }
+  useApp.getState().set({ tour: null, tourDone: true, pendantScreen: 'home', handGuide: false });
+  if (t.required && st.mode === 'study') void saveCheckpoint(true);
 }
 
-/** The pick the hands-on steps build: a position X with an X.approach above it (prefers `pick`). */
-function buildTargets(): TourBuild | null {
-  const sim = host.sim;
-  if (!sim || sim.multi) return null;
-  const names = Object.keys(sim.allTargets());
-  const grasp = ['pick', ...names].find((n) => names.includes(n) && names.includes(`${n}.approach`));
-  return grasp ? { approach: `${grasp}.approach`, grasp } : null;
-}
 function tokensOfSteps(steps: Step[]): string[] {
   return steps.flatMap((st): string[] => {
     if ('home' in st) return ['home'];
@@ -103,14 +112,25 @@ function programTokens(): string[] {
   try { return tokensOfSteps(workspaceJsonToSteps(ws.blocks)); } catch { return []; }
 }
 
-let runsAtStep = 0, runs = 0;
-useApp.subscribe((s, p) => { if (s.runState !== 'idle' && p.runState === 'idle') runs++; });
+/** Counters since the tour began; each step remembers where they stood when it started. */
+const count = { runs: 0, runsDone: 0, grades: 0, fails: 0, passes: 0 };
+let atStep = { ...count };
+let testRun = false; // the run in progress was started with Run (not Grade)
+useApp.subscribe((s, p) => {
+  if (s.runState !== 'idle' && p.runState === 'idle') { testRun = !s.grading; if (testRun) count.runs++; }
+  if (s.runState === 'idle' && p.runState !== 'idle' && testRun) { testRun = false; count.runsDone++; }
+  const g = s.grades[TOUR_TASK_ID];
+  if (g && g !== p.grades[TOUR_TASK_ID]) { count.grades++; if (g.pass) count.passes++; else count.fails++; }
+});
 
 function ctxNow(): TourCtx {
   const s = useApp.getState();
   return {
     mode: s.mode, agentMode: agentMode(), features: agentFeatures(), editor: s.workspaces[s.taskId]?.editor ?? 'blocks', screen: s.pendantScreen,
-    build: buildTargets(), program: programTokens(), ran: runs > runsAtStep,
+    build: TOUR_BUILD, program: programTokens(),
+    ran: count.runs > atStep.runs, runDone: count.runsDone > atStep.runsDone,
+    graded: count.grades - atStep.grades, failedGrades: count.fails - atStep.fails, passedGrades: count.passes - atStep.passes,
+    lastGradePass: !!s.grades[TOUR_TASK_ID]?.pass,
   };
 }
 
@@ -126,7 +146,8 @@ export function TourOverlay() {
   const step: TourStep | undefined = tour ? steps[index] : undefined;
   const ws = useApp((s) => s.workspaces[s.taskId]);
   const runState = useApp((s) => s.runState);
-  const ctx = useMemo(ctxNow, [screen, editor, tour, ws, runState]);  
+  const grade = useApp((s) => s.grades[TOUR_TASK_ID]);
+  const ctx = useMemo(ctxNow, [screen, editor, tour, ws, runState, grade]);  
   const [rect, setRect] = useState<Rect | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const [cardSize, setCardSize] = useState({ w: 360, h: 220 });
@@ -134,11 +155,12 @@ export function TourOverlay() {
   // begin / step changes
   useEffect(() => {
     if (!tour) return;
-    if (tour.step === 0) { startedAt = Date.now(); takeSnapshot(); logEvent('tour_start', { required: tour.required }); useApp.getState().set({ agentOpen: false, handGuide: false }); }
+    if (tour.step === 0 && useApp.getState().taskId !== TOUR_TASK_ID) { startedAt = Date.now(); takeSnapshot(); logEvent('tour_start', { required: tour.required }); useApp.getState().set({ agentOpen: false, handGuide: false }); enterPractice(); }
   }, [tour?.required, tour !== null]);  
   useEffect(() => {
     if (!step) return;
-    runsAtStep = runs;
+    atStep = { ...count };
+    if (step.resetCell && useApp.getState().runState === 'idle') host.reset();
     logEvent('tour_step', { id: step.id, index });
     speak(tourLineId(step.id, ctxNow().editor), 'tour');
     if (step.screen && useApp.getState().pendantScreen !== step.screen) useApp.getState().set({ pendantScreen: step.screen });

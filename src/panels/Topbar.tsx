@@ -17,6 +17,7 @@ export function Topbar() {
   const taskIndex = useApp((s) => s.taskIndex);
   const passed = useApp((s) => s.passed);
   const timeLeft = useApp((s) => s.timeLeftSec);
+  const touring = useApp((s) => !!s.tour);
   const [confirmSkip, setConfirmSkip] = useState(false);
   const task = TASKS[taskId];
 
@@ -48,9 +49,11 @@ export function Topbar() {
         {mode === 'study' && study ? (
           <div className="tracker" role="group" aria-label="Task progress">
             <Bubbles ids={study.taskSequence} current={taskId} passed={passed} />
-            <span className="tracker-text"><span className="muted">Task {taskIndex + 1} of {study.taskSequence.length}</span><span className="title">{task?.title}</span></span>
-            {timeLeft != null && <span className={`chip ${timeLeft < 60 ? 'rose' : ''}`}><Icon.timer width={13} height={13} />{fmt(timeLeft)}</span>}
-            {passed[taskId] ? (
+            {touring ? (
+              <span className="tracker-text"><span className="muted">Before task 1</span><span className="title">Guided tour</span></span>
+            ) : <span className="tracker-text"><span className="muted">Task {taskIndex + 1} of {study.taskSequence.length}</span><span className="title">{task?.title}</span></span>}
+            {!touring && timeLeft != null && <span className={`chip ${timeLeft < 60 ? 'rose' : ''}`}><Icon.timer width={13} height={13} />{fmt(timeLeft)}</span>}
+            {touring ? null : passed[taskId] ? (
               <button className="btn sm leaf" onClick={() => void advanceTask('pass')}>{taskIndex + 1 === study.taskSequence.length ? 'Finish' : 'Next task'} <Icon.chevron width={12} height={12} /></button>
             ) : (
               <button className="btn sm ghost" onClick={() => setConfirmSkip(true)}><Icon.skip width={12} height={12} /> Skip</button>

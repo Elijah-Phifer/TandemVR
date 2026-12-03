@@ -10,7 +10,7 @@ import { DEG, invRigid, mul, rotX, rotY, rotZ, trans, type M4 } from './sim/math
 import { poseToM4 } from './sim/kinematics/arm';
 import type { Fault, PredicateResult, Target } from './sim/types';
 import { ProgramRunner } from './runtime/ProgramRunner';
-import { consoleLog, currentWorkspace, laneTargets, toast, updateLane, updateWorkspace, useApp, type Workspace } from './store';
+import { consoleLog, currentWorkspace, laneTargets, toast, updateLane, updateWorkspace, useApp, type GradeResult, type Workspace } from './store';
 import type { ProgramSource } from './runtime/headless';
 import { sourceHash } from './runtime/headless';
 import { logEvent } from './study/logger';
@@ -26,6 +26,9 @@ class SimHost {
   private manual = false; // a UI-initiated motion (Go to target) is running
   runner: ProgramRunner;
   private runCounter = 0;
+  /** The run id of the Grade run in progress, if any. */
+  private gradeRunId: string | null = null;
+  private gradeAttempt = 0;
   lastFaultAt = 0;
 
   constructor() {
@@ -47,6 +50,8 @@ class SimHost {
     const task = TASKS[taskId];
     if (!task) throw new Error(`Unknown task ${taskId}`);
     this.runner.stop(true);
+    this.endGrading();
+    this.gradeAttempt = 0;
     this.task = task;
     const st = useApp.getState();
     const robots = sceneForTask(task).robots;
@@ -59,7 +64,7 @@ class SimHost {
     this.buildSim();
     // demo: each task starts on its default model (visitors can still switch in the AI partner)
     if (useApp.getState().mode === 'demo') useApp.getState().set({ demoModel: robots ? DEFAULT_MULTI_ARM_MODEL : DEFAULT_DEMO_MODEL });
-    useApp.getState().set({ taskId, fault: null, highlight: {}, laneStates: {}, arm: this.sim.primary, lastTrace: null, showSuccess: false, console: [], handGuide: false, taskStartedAt: Date.now(), timeLeftSec: task.timeLimitSec ?? null });
+    useApp.getState().set({ taskId, fault: null, highlight: {}, laneStates: {}, arm: this.sim.primary, lastTrace: null, showSuccess: false, showGrade: false, console: [], handGuide: false, taskStartedAt: Date.now(), timeLeftSec: task.timeLimitSec ?? null });
     this.refreshPredicates(true);
     logEvent('task_start', { taskId, armId: this.armId(), editor: currentWorkspace().editor });
   }
@@ -73,9 +78,10 @@ class SimHost {
   /** Reset the scene to the task's initial state (targets are kept). */
   reset() {
     this.runner.stop(true);
+    this.endGrading();
     this.manual = false;
     this.buildSim();
-    useApp.getState().set({ fault: null, highlight: {}, showSuccess: false });
+    useApp.getState().set({ fault: null, highlight: {}, showSuccess: false, showGrade: false });
     this.refreshPredicates(true);
     logEvent('scene_reset', {});
   }
@@ -133,26 +139,69 @@ class SimHost {
     const runScoped = new Set(['programCompleted', 'noFaults', 'simTimeBelow', 'visitedInOrder']);
     const merged = preds.map((p, i) => (runScoped.has(this.task.predicates[i].type) ? st.lastTrace?.predicates[i] ?? { ...p, pass: false } : p));
     if (force || JSON.stringify(merged) !== JSON.stringify(st.predicates)) st.set({ predicates: merged });
-    if (this.task.passOn === 'live' && merged.length && merged.every((p) => p.pass)) this.markPassed('live');
+    // goals are only judged by Grade (SPEC §22): neither a Run nor live state passes a task by itself
   }
 
-  markPassed(how: 'live' | 'run') {
+  /** A passing Grade. Re-grading a passed task shows the success card again but logs task_pass once. */
+  markPassed(how: 'grade') {
     const st = useApp.getState();
-    if (st.passed[this.task.id]) return;
+    if (st.passed[this.task.id]) { st.set({ showSuccess: true }); return; }
     st.set((s) => ({ passed: { ...s.passed, [this.task.id]: true }, showSuccess: true }));
     logEvent('task_pass', { taskId: this.task.id, how, wallMs: Date.now() - st.taskStartedAt });
   }
 
+  // ---------------- grading
+  /**
+   * Evaluate the user's work against the task goals. Program tasks: reset the cell to its initial state (same seed,
+   * taught positions kept) and run `src` live; the result comes in onRunEnd. Hands-on tasks (passOn "live"): check
+   * the goals against the cell as it is now.
+   */
+  grade(src: ProgramSource) {
+    if (this.runner.state !== 'idle') { toast('Stop the program before grading.', 'bad'); return; }
+    const st = useApp.getState();
+    // attempts count cancelled grades too; a reload continues from the last finished one
+    const attempt = this.gradeAttempt = Math.max(this.gradeAttempt, st.grades[this.task.id]?.attempt ?? 0) + 1;
+    if (useApp.getState().handGuide) st.set({ handGuide: false });
+    if (this.task.passOn === 'live') {
+      logEvent('grade_start', { taskId: this.task.id, attempt, kind: 'state' });
+      this.refreshPredicates(true);
+      const goals = useApp.getState().predicates;
+      this.finishGrade({ pass: goals.length > 0 && goals.every((p) => p.pass), goals, at: Date.now(), attempt });
+      return;
+    }
+    this.reset();
+    consoleLog('Grading: the cell was reset to its starting state', 'info', this.sim.simTime);
+    st.set({ grading: true });
+    const runId = this.gradeRunId = this.newRunId();
+    logEvent('grade_start', { taskId: this.task.id, attempt, kind: 'run', runId, programHash: sourceHash(src) });
+    this.run(src, runId);
+  }
+
+  private finishGrade(r: GradeResult) {
+    const st = useApp.getState();
+    st.set((s) => ({ grades: { ...s.grades, [this.task.id]: r }, showGrade: !r.pass, showSuccess: false }));
+    logEvent('grade_end', { taskId: this.task.id, attempt: r.attempt, pass: r.pass, goals: r.goals, outcome: r.outcome, faultCode: r.fault?.code });
+    if (r.pass) this.markPassed('grade');
+  }
+
+  private endGrading() {
+    this.gradeRunId = null;
+    if (useApp.getState().grading) useApp.getState().set({ grading: false });
+  }
+
   // ---------------- runs
-  run(src: ProgramSource) {
+  private newRunId() { return `r${Date.now().toString(36)}${(++this.runCounter).toString(36)}`; }
+  /** Start a run from the cell's current state. `gradeRunId` is passed by grade() for its graded run. */
+  run(src: ProgramSource, gradeRunId?: string) {
     if (this.manual) { this.sim.stopNow(); this.manual = false; }
     this.syncTargets();
-    const runId = `r${Date.now().toString(36)}${(++this.runCounter).toString(36)}`;
-    useApp.getState().set({ fault: null, showSuccess: false, lastTrace: null, laneStates: {} });
+    const grade = !!gradeRunId;
+    const runId = gradeRunId ?? this.newRunId();
+    useApp.getState().set({ fault: null, showSuccess: false, showGrade: false, lastTrace: null, laneStates: {} });
     consoleLog('Run started', 'info', this.sim.simTime);
     this.runner.speed = useApp.getState().speed;
     this.runner.start(src, { predicates: this.task.predicates, seed: this.task.seed, runId, maxSimTimeSec: this.task.maxSimTimeSec });
-    logEvent('run_start', { runId, programHash: sourceHash(src), seed: this.task.seed, speed: this.runner.speed, editor: currentWorkspace().editor, ...(this.sim.multi ? { arms: this.sim.robotIds.length } : {}) });
+    logEvent('run_start', { runId, programHash: sourceHash(src), seed: this.task.seed, speed: this.runner.speed, editor: currentWorkspace().editor, ...(grade ? { grade: true } : {}), ...(this.sim.multi ? { arms: this.sim.robotIds.length } : {}) });
   }
   pause() { this.runner.pause(); logEvent('run_pause', {}); }
   resume() { this.runner.resume(); logEvent('run_resume', {}); }
@@ -174,7 +223,18 @@ class SimHost {
     }
     this.refreshPredicates(true);
     logEvent('run_end', { runId: trace.runId, outcome: trace.outcome, predicates: trace.predicates, simDurationSec: trace.simDurationSec, trace });
-    if (this.task.passOn === 'run' && trace.outcome === 'completed' && trace.predicates.length && trace.predicates.every((p) => p.pass)) this.markPassed('run');
+    if (this.gradeRunId && trace.runId === this.gradeRunId) {
+      this.endGrading();
+      const attempt = this.gradeAttempt;
+      if (trace.outcome === 'stopped') {
+        logEvent('grade_end', { taskId: this.task.id, attempt, cancelled: true });
+        toast('Grading cancelled. Nothing was graded.');
+        return;
+      }
+      const goals = trace.predicates;
+      const pass = trace.outcome === 'completed' && goals.length > 0 && goals.every((p) => p.pass);
+      this.finishGrade({ pass, goals, outcome: trace.outcome, fault: trace.fault, at: Date.now(), attempt });
+    }
   }
 
   // ---------------- teaching

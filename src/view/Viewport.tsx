@@ -7,9 +7,10 @@ import { logEvent } from '../study/logger';
 import { FAULT_HELP } from '../sim/types';
 import { ARMS, DEMO_TASKS, TASKS } from '../content';
 import { advanceTask } from '../study/session';
-import { go } from '../pendant/screens';
+import { GoalList, go } from '../pendant/screens';
 import { soundFrame } from '../audio/sound';
 import { onGhost, playGhost } from './ghost';
+import { TOUR_TASK_ID } from '../tour/steps';
 
 const SPEEDS = [0.25, 0.5, 1, 2, 5, 10];
 export function Viewport({ onAskAgent }: { onAskAgent?: () => void }) {
@@ -24,7 +25,9 @@ export function Viewport({ onAskAgent }: { onAskAgent?: () => void }) {
   const taskId = useApp((s) => s.taskId);
   const armOverride = useApp((s) => s.armOverride);
   const editor = useApp((s) => s.workspaces[s.taskId]?.editor);
-  const preds = useApp((s) => s.predicates);
+  const grade = useApp((s) => s.grades[s.taskId]);
+  const grading = useApp((s) => s.grading);
+  const showGrade = useApp((s) => s.showGrade);
   const speed = useApp((s) => s.speed);
   const set = useApp((s) => s.set);
   const [tcp, setTcp] = useState('');
@@ -115,9 +118,10 @@ export function Viewport({ onAskAgent }: { onAskAgent?: () => void }) {
       <div className="vp-overlay tl">
         <span className="chip"><span className="dot" style={{ color: '#1a8cff' }} />{host.sim?.scene.title}</span>
         <span className="chip">{armName}</span>
-        {preds.length > 0 && (() => { const done = preds.filter((p) => p.pass).length; return (
-          <button data-tour="goals" className={`chip chip-btn ${done === preds.length ? 'leaf' : ''}`} onClick={() => go('task')} title="Open the task on the pendant"><Icon.flag width={12} height={12} />{done}/{preds.length} goals</button>
+        {(() => { const total = host.task?.predicates.length ?? 0; if (!total) return null; const done = grade ? grade.goals.filter((p) => p.pass).length : 0; return (
+          <button data-tour="goals" className={`chip chip-btn ${grade?.pass ? 'leaf' : grade ? 'amber' : ''}`} onClick={() => go('task')} title="Open the task on the pendant (goals are checked when you press Grade)"><Icon.flag width={12} height={12} />{grade ? `${done}/${total} goals` : `${total} goals · not graded`}</button>
         ); })()}
+        {grading && <span className="chip aqua grading-chip" role="status"><Icon.grade width={12} height={12} />Grading from the starting state</span>}
       </div>
       <div className="vp-overlay tr">
         <div className="vp-glass">
@@ -148,7 +152,7 @@ export function Viewport({ onAskAgent }: { onAskAgent?: () => void }) {
           <button className="btn sm ghost" onClick={() => host.reset()} title="Put every part back where it started"><Icon.reset width={13} height={13} /> Reset</button>
         </div>
       </div>
-      {fault && !showSuccess && (
+      {fault && !showSuccess && !showGrade && !grading && (
         <div className="fault-card" role="alert">
           <div className="row"><span className="code">PROTECTIVE STOP · {fault.code}{multi && fault.robot ? ` · ${host.sim.label(fault.robot)}` : ''}</span><span className="grow" />
             <button className="icon-btn" aria-label="Dismiss" onClick={() => set({ fault: null })}><Icon.x /></button></div>
@@ -162,6 +166,31 @@ export function Viewport({ onAskAgent }: { onAskAgent?: () => void }) {
         </div>
       )}
       {showSuccess && <SuccessCard onDismiss={() => set({ showSuccess: false })} />}
+      {showGrade && grade && !showSuccess && <GradeCard onDismiss={() => set({ showGrade: false })} onAskAgent={onAskAgent} />}
+    </div>
+  );
+}
+
+/** A failed Grade: which goals failed, and the fault if the graded run stopped. */
+function GradeCard({ onDismiss, onAskAgent }: { onDismiss: () => void; onAskAgent?: () => void }) {
+  const grade = useApp((s) => s.grades[s.taskId]);
+  const editor = useApp((s) => s.workspaces[s.taskId]?.editor);
+  if (!grade) return null;
+  const met = grade.goals.filter((g) => g.pass).length;
+  const f = grade.fault;
+  return (
+    <div className="fault-card grade-card" role="alert" data-tour="grade-card">
+      <div className="row"><span className="code">NOT PASSED YET · ATTEMPT {grade.attempt}</span><span className="grow" />
+        <button className="icon-btn" aria-label="Dismiss" onClick={onDismiss}><Icon.x /></button></div>
+      <div className="title">{f ? 'The graded run stopped before the program finished.' : grade.outcome === 'timeout' ? 'The graded run took too long.' : `${met} of ${grade.goals.length} goals met.`}</div>
+      {f && <div className="muted">{f.code}: {f.message}{f.line && editor === 'code' ? ` · line ${f.line}` : f.blockId ? ' · the block is marked in your program' : ''}</div>}
+      <GoalList goals={grade.goals.map((g) => g.label)} grade={grade} />
+      <div className="row" style={{ marginTop: 2 }}>
+        {f && (f.blockId || f.line) && <button className="btn sm" onClick={() => go('program')}><Icon.blocks /> Show in program</button>}
+        {onAskAgent && <button className="btn sm aqua" onClick={onAskAgent}><Icon.sparkle /> Ask AI partner about this</button>}
+        <span className="grow" />
+        <span className="muted small">Fix your program, then press Grade again.</span>
+      </div>
     </div>
   );
 }
@@ -189,7 +218,9 @@ function SuccessCard({ onDismiss }: { onDismiss: () => void }) {
         <button className="icon-btn" aria-label="Dismiss" onClick={onDismiss}><Icon.x /></button>
       </div>
       <div className="title">Nicely done — every goal is met.</div>
-      {next ? (
+      {taskId === TOUR_TASK_ID ? (
+        <div className="success-next"><span className="muted">This was practice for the tour. Your real tasks are graded the same way.</span></div>
+      ) : next ? (
         <div className="success-next">
           <span className="muted">Up next: <b>{next.title}</b></span>
           <button className="btn leaf next-btn" autoFocus disabled={running} onClick={go}>Go to next task <Icon.chevron width={14} height={14} /></button>

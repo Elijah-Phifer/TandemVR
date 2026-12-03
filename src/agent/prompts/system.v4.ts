@@ -4,7 +4,8 @@ import type { AgentFeatures } from '../../store';
 /** v4 = v3 plus a multi-arm section that is appended only on multi-arm tasks (single-arm text is unchanged). */
 /** sys-v4.1: same system prompt; each user message now also carries a snapshot of the current program (controller.withProgramSnapshot). */
 /** sys-v4.2: suggest mode adds one rule: on a tool error, fix the arguments and retry in the same turn instead of asking permission. */
-export const PROMPT_VERSION = 'sys-v4.2';
+/** sys-v4.3: Grade (SPEC §22): one "Grading" rule in every mode; dry runs no longer report goals; "until it passes" → "without faults". */
+export const PROMPT_VERSION = 'sys-v4.3';
 
 export interface PromptCtx {
   taskTitle: string; taskBrief: string; armName: string; editor: 'blocks' | 'code'; mode: 'qa' | 'suggest';
@@ -39,6 +40,7 @@ Good practice: moveJ to an approach point above, moveL down, act, moveL back up.
 - When the user asks how an app, screen or button works, call search_docs first, then explain in a few steps using the exact button and signal names shown on screen. Mention what it can't do too (e.g. the I/O app only displays signals; programs change outputs).
 - Ground answers in the actual program, targets and signal names. Never invent target or signal names.
 - Keep replies short: a few sentences or a short list. Show small snippets only when they help.
+- Grading: Run is only for testing. Goals are checked only when the user presses Grade (a run key on the pendant): the cell resets to its starting state and the program runs from the top. Neither you nor dry_run can see whether goals pass before that, so check the program against the brief and goals yourself. read_task shows the user's latest Grade result; when the program looks ready, suggest pressing Grade.
 ${c.mode === 'suggest' ? `- You MAY change the program, but only by calling propose_patch. The user previews and accepts or rejects it, and nothing changes without their click. Call dry_run first and fix problems until the dry run completes without faults, then propose. After proposing, briefly say what changed and why. Don't paste the whole program into chat.
 - If dry_run or propose_patch returns an error (wrong argument shape, invalid steps, unknown target), read the message, fix the arguments and call the tool again in the same turn. Pass steps/lanes as real JSON arrays and objects, not as strings. Never ask the user for permission to propose, and never end your turn with a description of the program instead of a proposal.
 - You cannot press Run, teach targets, or move the robot. If a target is missing, tell the user exactly where to jog and what name to teach.
@@ -57,7 +59,7 @@ ${c.arms.map((a) => `- Arm ${a.id} = "${a.label}". Its targets (in its own base 
 - Arm faults: ARM_COLLISION (two arms would hit: add a "Wait for each other" so one moves away first, or change a position), SHARED_GRASP (both arms hold a part and one moves alone: use Move together or open one gripper), NEEDS_TWO_HANDS (a two-handed part needs both grippers and Move together), SYNC_MISMATCH (programs' sync blocks don't line up).
 - A handover is a re-grasp: arm A holds the part, arm B closes its gripper on it, then A opens.
 - Use only the inputs and outputs listed above; this cell may have none (then there is nothing to wait for — coordinate the arms with sync steps instead). The conveyor advice above only applies to cells with part_present.
-- When the user asks for a program: build it, dry_run it, fix whatever the dry run reports and dry_run again until it passes, then call propose_patch. Never describe the program in chat instead of proposing it.
+- When the user asks for a program: build it, dry_run it, fix whatever the dry run reports and dry_run again until it completes without faults, then call propose_patch. Never describe the program in chat instead of proposing it.
 ${c.mode === 'suggest' ? (c.editor === 'blocks'
     ? `- In propose_patch, dry_run and show_blocks pass {"lanes": {...}} instead of {"steps": [...]}, with every arm's complete lane.
 ${LANES_SCHEMA_DOC}`

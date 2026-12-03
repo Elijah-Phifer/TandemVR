@@ -231,13 +231,13 @@
   "id": "pendant-apps#38",
   "doc": "pendant-apps",
   "title": "Teach pendant apps",
-  "text": "The teach pendant is the tablet on the right. It shows one app at a time. Open apps from the Home screen's grid. The dock at the bottom (Home, Program, Jog, Positions) switches between the four most-used apps, and \"Home\" at the top left returns from any other app. Under the screen are the hardware run keys: Run, Pause/Resume, Step, and the red STOP button. The status light at the top right shows Ready, Running, Paused or Protective stop."
+  "text": "The teach pendant is the tablet on the right. It shows one app at a time. Open apps from the Home screen's grid. The dock at the bottom (Home, Program, Jog, Positions) switches between the four most-used apps, and \"Home\" at the top left returns from any other app. Under the screen are the hardware run keys: Run, Pause/Resume, Step, Grade, and the red STOP button. The status light at the top right shows Ready, Running, Grading, Paused or Protective stop."
  },
  {
   "id": "pendant-apps#39",
   "doc": "pendant-apps",
   "title": "Home app",
-  "text": "The Home screen shows the current task card (goals met, e.g. 2/4) and a grid of apps: Program, Jog, Positions, I/O, Log and Settings. Tap the task card to open the Task screen with the brief, the goal checklist (each goal ticks green when it passes) and optional hints. A red dot on the Log tile means a fault was logged."
+  "text": "The Home screen shows the current task card (the latest Grade result, e.g. 2/4 goals, or \"Not graded yet\") and a grid of apps: Program, Jog, Positions, I/O, Log and Settings. Tap the task card to open the Task screen with the brief, the goal checklist and optional hints. Goals are only checked when you press Grade: each one then turns green (met) or red (not met). A red dot on the Log tile means a fault was logged."
  },
  {
   "id": "pendant-apps#40",
@@ -279,7 +279,7 @@
   "id": "pendant-apps#46",
   "doc": "pendant-apps",
   "title": "Run keys and the 3D view",
-  "text": "Run (or Ctrl/Cmd+Enter) starts the program. Pause halts it after the current command; Step then runs one robot command at a time; Resume continues. STOP (or Esc) ends the run. If a move fails a check, the robot stops before moving and the status shows Protective stop. In the 3D cell view: drag to orbit, scroll to zoom, use \"Sim speed\" to run the simulation faster or slower, \"Reset\" to put every part back where it started (after a fault the card also offers \"Reset scene\"), and the camera button to reset the view."
+  "text": "Run (or Ctrl/Cmd+Enter) starts the program from wherever the cell is now. Running is for testing: it never checks the goals or completes the task. Grade checks your work: the cell resets to its starting state (your taught positions are kept), your program runs from the top while editing is locked, and a card then shows which goals passed and any fault. Only a passing Grade completes the task, and you can grade as often as you like. STOP during grading cancels it without counting. On hands-on tasks with no program (like teaching a position) Grade checks the cell as it is, without resetting or running anything. Pause halts it after the current command; Step then runs one robot command at a time; Resume continues. STOP (or Esc) ends the run. If a move fails a check, the robot stops before moving and the status shows Protective stop. In the 3D cell view: drag to orbit, scroll to zoom, use \"Sim speed\" to run the simulation faster or slower, \"Reset\" to put every part back where it started (after a fault the card also offers \"Reset scene\"), and the camera button to reset the view."
  },
  {
   "id": "pendant-apps#47",

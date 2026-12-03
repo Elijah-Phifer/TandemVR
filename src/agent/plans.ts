@@ -73,7 +73,7 @@ export function initPlanTracking(host: { onFrame(fn: (sim: { busy(): boolean; s:
       screen: st.pendantScreen,
       holding: Object.values(sim.s.robots).some((r) => !!r.holding),
       lastRunCompleted: st.lastTrace?.outcome === 'completed',
-      goals: st.predicates.map((p) => p.pass),
+      goals: st.grades[st.taskId]?.goals.map((p) => p.pass) ?? [], // goal steps tick only from a Grade
     });
   });
 }

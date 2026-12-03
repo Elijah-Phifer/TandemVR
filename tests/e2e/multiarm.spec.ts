@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { app, clearStorage, finishTour, localLogs, openAgent, pendant, resetMock, runAndWait } from './helpers';
+import { app, clearStorage, finishTour, localLogs, openAgent, pendant, resetMock, runAndWait, gradeAndWait } from './helpers';
 
 const TUTORIAL = {
   A: [{ move: 'block.above' }, { gripper: 'open' }, { move: 'block', mode: 'linear' }, { gripper: 'close' }, { move: 'block.above', mode: 'linear' }, { move: 'middle.above' }, { move: 'middle', mode: 'linear' }, { gripper: 'open' }, { move: 'middle.above', mode: 'linear' }, { move: 'ready' }],
@@ -86,6 +86,8 @@ test('two-lane blocks: Together blocks twin and line up, both lanes run, an arm 
   await expect.poll(() => app<string>(page, `return T.useApp.getState().runState;`), { timeout: 60_000 }).toBe('idle');
   const preds = await app<boolean[]>(page, `return T.useApp.getState().predicates.map((p) => p.pass);`);
   expect(preds).toEqual([true, true, true, true, true, true]); // incl. both arms finishing at ready.low
+  await expect(page.locator('.success-card')).toBeHidden(); // Run is practice
+  await gradeAndWait(page, 2);
   await expect(page.locator('.success-card')).toBeVisible();
 });
 
@@ -150,11 +152,12 @@ test('AI partner proposes a two-lane handover, previews both ghost arms, and it 
   await input.fill('help me hand the bar over');
   await input.press('Enter');
   await expect(page.locator('.proposal')).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.proposal')).toContainText('4/4');
+  await expect(page.locator('.proposal')).toContainText('runs without faults'); // goal counts are never shown before Grade
   await expect(page.locator('.ghost-banner')).toBeVisible({ timeout: 30_000 });
   await page.locator('.proposal').getByRole('button', { name: /Accept/ }).click();
-  await runAndWait(page, 10);
-  expect(await app<boolean[]>(page, `return T.useApp.getState().predicates.map((p) => p.pass);`)).toEqual([true, true, true, true]);
+  await gradeAndWait(page, 10);
+  expect(await app<boolean[]>(page, `const s = T.useApp.getState(); return s.grades[s.taskId].goals.map((p) => p.pass);`)).toEqual([true, true, true, true]);
+  await expect(page.locator('.success-card')).toBeVisible();
 });
 
 test('study session on a multi-arm task logs the arm on events', async ({ page }) => {

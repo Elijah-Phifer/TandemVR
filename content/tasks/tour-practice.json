@@ -1,0 +1,13 @@
+{
+  "id": "tour-practice", "title": "Tour practice: pick up the part", "sceneId": "factory-pick", "armId": "kuka-kr5", "seed": 1,
+  "editor": "blocks", "passOn": "run",
+  "brief": "Practice for the guided tour (not a study task). Pick up the part waiting at the end of the conveyor, lift it, and bring it home.\n\nPress **Run** to test your program. When you are confident it works, press **Grade**.",
+  "predicates": [
+    { "type": "holding", "label": "The gripper holds the part" },
+    { "type": "visitedInOrder", "targets": ["pick", "pick.approach", "@home"], "label": "Lifts the part straight up, then goes home" },
+    { "type": "programCompleted" },
+    { "type": "noFaults" }
+  ],
+  "conveyorOverrides": { "infeed": { "count": 1 } },
+  "difficulty": 1
+}

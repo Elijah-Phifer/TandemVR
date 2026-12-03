@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { app, clearStorage, finishTour, localLogs, openAgent, pendant, resetMock, runAndWait, setBlocks } from './helpers';
+import { app, clearStorage, finishTour, localLogs, openAgent, pendant, resetMock, runAndWait, gradeAndWait, setBlocks } from './helpers';
 
 // Task 3 ("Fix the pour") starts with a buggy block program; this is it with both bugs fixed.
 const STARTER = JSON.parse(readFileSync('content/tasks/kitchen-pour.json', 'utf8')).starter.steps as Record<string, unknown>[];
@@ -19,10 +19,13 @@ test('study happy path: teach → fault → AI fix → pour → resume → finis
 
   await page.goto('/?code=TEST-SUGGEST-1');
   await expect(page.getByText('Study · TEST-SUGGEST-1')).toBeVisible();
-  await expect(page.getByText('Task 1 of 3')).toBeVisible();
+  await expect(page.getByText('Guided tour')).toBeVisible(); // the tour happens on its own practice task, before task 1
   // the interface tour is required (no skip) and untimed; task 1 restarts fresh afterwards
   const t0 = await app<number>(page, `return T.useApp.getState().timeLeftSec ?? -1;`);
   await finishTour(page, { expectRequired: true });
+  await expect(page.getByText('Task 1 of 3')).toBeVisible();
+  expect(await app<string>(page, `return T.useApp.getState().taskId;`)).toBe('tut-jog-teach');
+  expect(await app<object>(page, `const s = T.useApp.getState(); return { g: s.grades['tour-practice'] ?? null, p: s.passed['tour-practice'] ?? null };`)).toEqual({ g: null, p: null }); // practice leaves no trace
   expect(await app<boolean>(page, `return T.useApp.getState().tourDone;`)).toBe(true);
   expect(await app<number>(page, `return T.useApp.getState().timeLeftSec ?? -1;`)).toBe(t0);
   await openAgent(page);
@@ -46,7 +49,9 @@ test('study happy path: teach → fault → AI fix → pour → resume → finis
   await pendant(page, 'Positions');
   await expect(page.locator('.target-row .name', { hasText: /^P1$/ })).toBeVisible();
   await pendant(page, 'Task');
-  await expect(page.locator('.checklist li.pass')).toHaveCount(1);
+  await expect(page.locator('.checklist li.pass')).toHaveCount(0); // goals are not judged until Grade
+  await gradeAndWait(page);
+  await expect(page.locator('.checklist li.pass').first()).toBeVisible();
   await page.getByRole('button', { name: /Next task/ }).click();
 
   // ---- Task 2: blocks with an unreachable move → protective stop → ask AI → accept → pass
@@ -57,11 +62,10 @@ test('study happy path: teach → fault → AI fix → pour → resume → finis
   await page.getByRole('button', { name: 'Ask AI partner about this' }).click(); // opens the partner window
   const card = page.locator('.proposal');
   await expect(card).toContainText('Suggested blocks');
-  await expect(card).toContainText('3/3 goals');
+  await expect(card).toContainText('runs without faults');
   await card.getByRole('button', { name: 'Accept' }).click();
   await expect(card).toContainText('Applied');
-  await page.getByRole('button', { name: 'Reset', exact: true }).click();
-  await runAndWait(page);
+  await gradeAndWait(page); // resets the cell itself
   await expect(page.getByText('TASK COMPLETE')).toBeVisible();
   await page.getByRole('button', { name: /Next task/ }).click();
 
@@ -77,7 +81,7 @@ test('study happy path: teach → fault → AI fix → pour → resume → finis
   await page.reload();
   await expect(page.getByText('Task 3 of 3')).toBeVisible();
   expect(await blocksJson()).toContain('gripper_close');
-  await runAndWait(page);
+  await gradeAndWait(page);
   await expect(page.getByText('TASK COMPLETE')).toBeVisible();
   await page.locator('.success-card').getByRole('button', { name: /Finish/ }).click(); // the card's button (the top bar has one too)
   await page.waitForURL(/example\.org/);
@@ -89,12 +93,18 @@ test('study happy path: teach → fault → AI fix → pour → resume → finis
   const seqs = logs.map((e) => e.seq);
   expect(seqs).toEqual(Array.from({ length: seqs.length }, (_, i) => i + 1));
   const types = logs.map((e) => e.type);
-  const order = ['session_start', 'task_start', 'tour_start', 'tour_step', 'tour_end', 'task_start', 'handguide_start', 'handguide_end', 'target_teach', 'task_start', 'run_start', 'run_fault', 'agent_user_msg', 'agent_tool_call', 'agent_proposal', 'agent_proposal_decision', 'run_end', 'task_start', 'resume', 'session_end'];
+  const order = ['session_start', 'task_start', 'tour_start', 'tour_step', 'tour_end', 'task_start', 'handguide_start', 'handguide_end', 'target_teach', 'grade_start', 'grade_end', 'task_pass', 'task_start', 'run_start', 'run_fault', 'agent_user_msg', 'agent_tool_call', 'agent_proposal', 'agent_proposal_decision', 'grade_start', 'run_start', 'run_end', 'grade_end', 'task_pass', 'task_start', 'resume', 'grade_start', 'run_start', 'run_end', 'grade_end', 'task_pass', 'session_end'];
   let from = 0;
   for (const t of order) { const i = types.indexOf(t, from); expect(i, `expected ${t} after index ${from}`).toBeGreaterThanOrEqual(0); from = i + 1; }
   expect(logs.some((e) => e.type === 'run_fault' && e.data.code === 'UNREACHABLE')).toBe(true);
   expect(logs.some((e) => e.type === 'agent_tool_call' && e.data.name === 'dry_run')).toBe(true);
   expect(logs.some((e) => e.type === 'agent_proposal_decision' && e.data.decision === 'accepted')).toBe(true);
   expect(logs.some((e) => e.type === 'run_end' && e.data.outcome === 'completed' && (e.data.predicates as { pass: boolean }[]).every((p) => p.pass))).toBe(true);
+  const grades = logs.filter((e) => e.type === 'grade_end');
+  // the tour's planned failure, then its pass; then one passing grade per study task
+  expect(grades.map((e) => [e.data.taskId, e.data.pass])).toEqual([['tour-practice', false], ['tour-practice', true], ['tut-jog-teach', true], [expect.any(String), true], [expect.any(String), true]]);
+  expect(logs.find((e) => e.type === 'grade_end' && e.data.taskId === 'tour-practice')!.data.goals).toMatchObject([{ pass: true }, { pass: false }, { pass: true }, { pass: true }]);
+  expect(logs.some((e) => e.type === 'grade_start' && e.data.kind === 'state')).toBe(true); // hands-on task: no reset, no run
+  expect(logs.some((e) => e.type === 'run_start' && e.data.grade === true)).toBe(true);
   expect(JSON.stringify(logs)).not.toMatch(/eyJ[\w-]{10,}\.[\w-]{10,}\./);
 });

@@ -1,6 +1,6 @@
 import { startTour } from '../tour/Tour';
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { laneTargets, useApp, updateWorkspace, type PendantScreen } from '../store';
+import { laneTargets, useApp, updateWorkspace, type GradeResult, type PendantScreen } from '../store';
 import { ArmPicker } from './ArmPicker';
 import { ARMS, TASKS } from '../content';
 import { host } from '../simHost';
@@ -34,20 +34,21 @@ const APPS: { id: PendantScreen; label: string; sub: string; icon: keyof typeof 
 
 export function HomeScreen() {
   const taskId = useApp((s) => s.taskId);
-  const preds = useApp((s) => s.predicates);
+  const grade = useApp((s) => s.grades[s.taskId]);
   const faultLog = useApp((s) => s.console.some((l) => l.kind === 'fault'));
   const task = TASKS[taskId];
-  const done = preds.filter((p) => p.pass).length;
-  const frac = preds.length ? done / preds.length : 0;
+  const total = task?.predicates.length ?? 0;
+  const done = grade ? grade.goals.filter((p) => p.pass).length : 0;
+  const frac = total ? done / total : 0;
   return (
     <div className="screen-pad home">
       <button className="task-card" onClick={() => go('task')}>
-        <span className="ring" style={{ ['--p' as string]: frac }}><b>{done}/{preds.length}</b></span>
+        <span className="ring" style={{ ['--p' as string]: frac }}><b>{grade ? `${done}/${total}` : '–'}</b></span>
         <span className="task-card-text">
           <span className="eyebrow">Current task</span>
           <span className="t">{task?.title}</span>
           {host.sim?.multi && <span className="muted small">{host.sim.robotIds.length} arms working together</span>}
-          <span className="muted small">{done === preds.length && preds.length ? 'All goals met' : 'Tap to read the brief and goals'}</span>
+          <span className="muted small">{!grade ? 'Not graded yet · tap to read the brief and goals' : grade.pass ? 'Graded: all goals met' : `Last grade: ${done} of ${total} goals met`}</span>
         </span>
         <Icon.chevron width={16} height={16} className="chev" />
       </button>
@@ -67,10 +68,29 @@ export function HomeScreen() {
   );
 }
 
+/** The task goals; ticked or crossed only from the latest Grade result (never live). */
+export function GoalList({ goals, grade }: { goals: string[]; grade?: GradeResult }) {
+  return (
+    <ul className="checklist" aria-label="Goals">
+      {goals.map((label, i) => {
+        const g = grade?.goals[i];
+        return (
+          <li key={i} className={!g ? '' : g.pass ? 'pass' : 'fail'}>
+            <span className="check">{g && (g.pass ? <Icon.check width={11} height={11} /> : <Icon.x width={11} height={11} />)}</span>
+            <span>{g?.label ?? label}</span>
+            {g?.detail && <span className="detail">{g.detail}</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 // ---------------------------------------------------------------- Task
 export function TaskScreen() {
   const taskId = useApp((s) => s.taskId);
-  const preds = useApp((s) => s.predicates);
+  const grade = useApp((s) => s.grades[s.taskId]);
+  const labels = useApp((s) => s.predicates).map((p) => p.label); // labels only: live pass/fail is never shown
   const task = TASKS[taskId];
   const [hint, setHint] = useState(-1);
   useEffect(() => setHint(-1), [taskId]);
@@ -82,15 +102,10 @@ export function TaskScreen() {
         <div className="brief"><Markdown text={task.brief} /></div>
       </div>
       <div className="group-label">Goals</div>
-      <ul className="checklist" aria-label="Goals">
-        {preds.map((p, i) => (
-          <li key={i} className={p.pass ? 'pass' : ''}>
-            <span className="check">{p.pass && <Icon.check width={11} height={11} />}</span>
-            <span>{p.label}</span>
-            {p.detail && <span className="detail">{p.detail}</span>}
-          </li>
-        ))}
-      </ul>
+      <GoalList goals={labels} grade={grade} />
+      <div className="muted small">{!grade
+        ? task.passOn === 'live' ? 'When you are done, press Grade to check your work.' : 'Run is for testing. When you are ready, press Grade: the cell resets to its starting state and your program is checked against these goals.'
+        : `Last graded ${new Date(grade.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · attempt ${grade.attempt}${grade.pass ? ' · passed' : ''}`}</div>
       {task.hints?.length ? (
         <div>
           {hint >= 0 && <div className="hint">{task.hints[hint]}</div>}
@@ -104,6 +119,7 @@ export function TaskScreen() {
 // ---------------------------------------------------------------- Program (always mounted, so Blockly keeps its state)
 export function ProgramScreen() {
   const ws = useApp((s) => s.workspaces[s.taskId]);
+  const grading = useApp((s) => s.grading);
   const [view, setView] = useState<'blocks' | 'js'>('blocks');
   const [js, setJs] = useState('');
   const onCode = useCallback((c: string) => setJs(c), []);
@@ -124,6 +140,7 @@ export function ProgramScreen() {
         </div>
       )}
       <div className="program-body">
+        {grading && <div className="program-lock" role="status"><span>Grading in progress · editing is locked (STOP cancels)</span></div>}
         {blocks && <div className="layer" style={{ visibility: view === 'blocks' ? 'visible' : 'hidden' }}><ErrorBoundary label="block editor"><BlocksEditor onCode={onCode} /></ErrorBoundary></div>}
         {blocks && view === 'js' && (
           <pre className="js-preview layer" aria-label="Generated JavaScript (read-only)">{js.replace(/await __hl\('[^']*'\);\n/g, '').replace(/^\s*\n/gm, '') || '// add blocks under “When Run is pressed”'}</pre>

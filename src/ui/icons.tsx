@@ -9,6 +9,7 @@ export const Icon = {
   play: (p: SVGProps<SVGSVGElement>) => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...p}><path d="M7 4.8v14.4c0 .8.9 1.3 1.6.9l11.5-7.2c.6-.4.6-1.4 0-1.8L8.6 3.9C7.9 3.5 7 4 7 4.8z" /></svg>,
   pause: P(['M8 5v14', 'M16 5v14'], { strokeWidth: 3 }),
   step: P(['M6 5l8 7-8 7', 'M18 5v14']),
+  grade: P(['M9 4h6v3H9z', 'M9 5.5H6.5a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V6.5a1 1 0 0 0-1-1H15', 'M9 14l2 2 4-4']),
   stop: (p: SVGProps<SVGSVGElement>) => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...p}><rect x="6" y="6" width="12" height="12" rx="2.5" /></svg>,
   reset: P(['M3 12a9 9 0 1 0 3-6.7', 'M3 4v5h5']),
   home: P(['M3 11l9-7 9 7', 'M5 10v10h14V10']),

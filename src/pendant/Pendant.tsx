@@ -21,12 +21,14 @@ export function Pendant() {
   const screen = useApp((s) => s.pendantScreen);
   const runState = useApp((s) => s.runState);
   const fault = useApp((s) => s.fault);
+  const grading = useApp((s) => s.grading);
   const idle = runState === 'idle';
 
   const run = () => {
     if (useApp.getState().handGuide) useApp.getState().set({ handGuide: false });
     host.run(programSource());
   };
+  const grade = () => host.grade(programSource());
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); if (useApp.getState().runState === 'idle') run(); }
@@ -36,7 +38,7 @@ export function Pendant() {
     return () => removeEventListener('keydown', onKey);
   }, []);
 
-  const status = runState === 'running' || runState === 'stepping' ? 'Running' : runState === 'paused' ? 'Paused' : fault ? 'Protective stop' : 'Ready';
+  const status = grading ? (runState === 'paused' ? 'Grading (paused)' : 'Grading') : runState === 'running' || runState === 'stepping' ? 'Running' : runState === 'paused' ? 'Paused' : fault ? 'Protective stop' : 'Ready';
   const pulse = runState === 'running' || runState === 'stepping' ? 'running' : runState === 'paused' ? 'paused' : fault ? 'fault' : '';
   const inDock = DOCK.some((d) => d.id === screen);
 
@@ -83,6 +85,8 @@ export function Pendant() {
           <button className="hw-key" onClick={() => host.pause()}><Icon.pause width={18} height={18} /> Pause</button>
         )}
         <button className="hw-key" disabled={runState !== 'paused'} onClick={() => host.step()} title="Execute one robot command (while paused)"><Icon.step width={18} height={18} /> Step</button>
+        <button className="hw-key grade" data-tour="grade-key" disabled={!idle} onClick={grade} aria-label={grading ? 'Grading' : 'Grade'}
+          title="Check your work against the task goals: the cell resets to its starting state and your program runs from the top"><Icon.grade width={18} height={18} /> {grading ? 'Grading…' : 'Grade'}</button>
         <span className="grow" />
         <button className="estop" onClick={() => { if (useApp.getState().runState !== 'idle') host.stop(); }} title="Stop the program (Esc)" aria-label="Stop"><span>STOP</span></button>
       </div>

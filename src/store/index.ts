@@ -56,7 +56,8 @@ export interface Proposal {
   /** Multi-arm code proposals: one program per arm. */
   newPrograms?: Record<string, string>;
   status: 'pending' | 'accepted' | 'rejected' | 'edited';
-  dryRun?: { outcome: string; passed: number; total: number };
+  /** The agent's test run of the proposal: how it ended (goal results are not kept; only Grade judges goals). */
+  dryRun?: { outcome: string; fault?: string };
   createdAt: number;
 }
 
@@ -79,7 +80,14 @@ interface AppState {
   console: ConsoleLine[];
   lastTrace: RunTrace | null;
   fault: Fault | null;
+  /** Live goal status. Internal only since Grade exists: the UI and the AI partner show `grades` instead (SPEC §22). */
   predicates: PredicateResult[];
+  /** Latest Grade result per task. */
+  grades: Record<string, GradeResult>;
+  /** A Grade run is in progress (editing is locked, Run/Step are disabled; STOP cancels). */
+  grading: boolean;
+  /** Show the results card of a failed Grade (a passing one shows the success card). */
+  showGrade: boolean;
   passed: Record<string, boolean>;
   showSuccess: boolean;
   jog: { mode: JogMode; frame: 'base' | 'tool'; step: number };
@@ -103,10 +111,22 @@ interface AppState {
   set: (p: Partial<AppState> | ((s: AppState) => Partial<AppState>)) => void;
 }
 
+/** The outcome of pressing Grade: a run from initial conditions (or, on hands-on tasks, a check of the cell as it is). */
+export interface GradeResult {
+  pass: boolean;
+  goals: PredicateResult[];
+  /** Program tasks: how the graded run ended. */
+  outcome?: RunTrace['outcome'];
+  fault?: Fault;
+  at: number;
+  /** Which grade attempt this was for the task (1-based). */
+  attempt: number;
+}
+
 export const useApp = create<AppState>((set) => ({
   route: 'app', landingMusic: false, mode: 'demo', study: null, taskIndex: 0, taskId: 'tut-jog-teach', armOverride: null,
   workspaces: {}, runState: 'idle', speed: 1, highlight: {}, laneStates: {}, arm: 'A', console: [], lastTrace: null, fault: null,
-  predicates: [], passed: {}, showSuccess: false,
+  predicates: [], grades: {}, grading: false, showGrade: false, passed: {}, showSuccess: false,
   jog: { mode: 'axes13', frame: 'base', step: 1 }, pendantScreen: 'home', agentOpen: false, handGuide: false, handGuideMode: 'translate', handGuideBlocked: false, showFrames: true,
   chats: {}, plans: {}, tour: null, tourDone: false, wsEpoch: 0, agentBusy: false, demoModel: DEFAULT_DEMO_MODEL, toasts: [], taskStartedAt: Date.now(), timeLeftSec: null,
   set: (p) => set(typeof p === 'function' ? p : () => p),

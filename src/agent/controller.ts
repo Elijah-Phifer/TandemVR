@@ -43,11 +43,18 @@ function patchMsg(id: string, p: Partial<ChatMsg> | ((m: ChatMsg) => Partial<Cha
   useApp.getState().set((s) => ({ chats: { ...s.chats, [s.taskId]: (s.chats[s.taskId] ?? []).map((m) => (m.id === id ? { ...m, ...(typeof p === 'function' ? p(m) : p) } : m)) } }));
 }
 
+/** The user's latest Grade, as the agent may see it (the same thing the Task screen shows). */
+function lastGradeView() {
+  const st = useApp.getState();
+  const g = st.grades[st.taskId];
+  if (!g) return 'Not graded yet. The user presses Grade to have the program checked from the starting state.';
+  return { pass: g.pass, attempt: g.attempt, outcome: g.outcome, fault: g.fault && `${g.fault.code}: ${g.fault.message}`, goals: g.goals.map((p) => ({ goal: p.label, pass: p.pass, detail: p.detail })) };
+}
+/** A run for the model. No goal pass/fail: goals are judged only by Grade, and the agent sees what the user sees (SPEC §22). */
 function summarizeTrace(t: RunTrace | null, maxEntries = 40) {
   if (!t) return null;
   return {
     outcome: t.outcome, fault: t.fault, simDurationSec: t.simDurationSec,
-    goals: t.predicates.map((p) => ({ goal: p.label, pass: p.pass, detail: p.detail })),
     commands: t.entries.slice(-maxEntries).map((e) => ({ t: +e.simTime.toFixed(2), ...(e.robot ? { arm: e.robot } : {}), line: e.line, block: e.blockId, cmd: e.cmd, result: e.result === 'ok' ? 'ok' : `${e.result.code}: ${e.result.message}` })),
     logs: t.logs.slice(-15).map((l) => l.text),
   };
@@ -102,7 +109,7 @@ function makeBridge(): AgentBridge {
     else { const scene = sceneForTask(task); sim = new SimCore(scene, robotsFor(scene, host.armId()), { seed: task.seed }); }
     applyTargets(sim);
     const trace = await dryRun(sim, r.src, task.predicates, { maxSimTimeSec: task.maxSimTimeSec ?? 600, seed: task.seed });
-    return { ...summarizeTrace(trace, 15), _src: r.src };
+    return { ...summarizeTrace(trace, 15), _src: r.src, _goalsPassed: trace.predicates.filter((p) => p.pass).length, _goalsTotal: trace.predicates.length };
   };
   return {
     editor: () => currentWorkspace().editor,
@@ -115,7 +122,8 @@ function makeBridge(): AgentBridge {
         ...(sim.multi
           ? { arms: sim.robotIds.map((r) => ({ id: r, label: sim.label(r), model: sim.armOf(r).name, targets: targetsOf(r) })), note: 'Multi-arm task: one program per arm; each arm has its own targets (base frame).' }
           : { arm: ARMS[host.armId()].name, targets: targetsOf(sim.primary) }),
-        goals: useApp.getState().predicates.map((p) => ({ goal: p.label, pass: p.pass, detail: p.detail })),
+        goals: useApp.getState().predicates.map((p) => p.label),
+        lastGrade: lastGradeView(),
         inputs: host.sim.scene.io.inputs.map((i) => i.name), outputs: host.sim.scene.io.outputs.map((o) => o.name),
         ...(agentFeatures().plans ? { plan: planSummary(useApp.getState().plans[useApp.getState().taskId]) ?? 'No plan yet.' } : {}),
       };
@@ -135,7 +143,7 @@ function makeBridge(): AgentBridge {
     readSimState: () => host.sim.agentView(),
     readLastRun: () => summarizeTrace(useApp.getState().lastTrace),
     searchDocs: (q) => searchDocs(q).map((c) => ({ section: c.title, text: c.text })),
-    dryRun: async (input) => { const r = await runDry(input); const { _src, ...rest } = r as Record<string, unknown>; void _src; return rest; },
+    dryRun: async (input) => { const r = await runDry(input); const { _src, _goalsPassed, _goalsTotal, ...rest } = r as Record<string, unknown>; void _src; void _goalsPassed; void _goalsTotal; return rest; },
     propose: async (input) => {
       const editor = currentWorkspace().editor;
       const m = multi();
@@ -143,17 +151,17 @@ function makeBridge(): AgentBridge {
       if (!ok) return { error: `The user is in ${editor} mode. ${usageHint(editor)}` };
       const r = toSource(input);
       if ('error' in r) return { ...r, error: `${r.error} — nothing was shown to the user.` };
-      const dr = (await runDry(input)) as { outcome?: string; goals?: { pass: boolean }[]; fault?: unknown };
+      const dr = (await runDry(input)) as { outcome?: string; fault?: { code: string }; _goalsPassed?: number; _goalsTotal?: number };
       const proposal: Proposal = {
         id: `p${Date.now().toString(36)}`, kind: editor, explanation: input.explanation,
         newProgram: input.program, newPrograms: m && editor === 'code' ? (r.src as Record<string, string>) : undefined,
         blocksJson: input.lanes ? lanesToWorkspaceJson(input.lanes, laneLabels(), host.sim.robotIds) : input.steps ? stepsToWorkspaceJson(input.steps) : undefined,
         status: 'pending', createdAt: Date.now(),
-        dryRun: { outcome: dr.outcome ?? 'error', passed: dr.goals?.filter((g) => g.pass).length ?? 0, total: dr.goals?.length ?? 0 },
+        dryRun: { outcome: dr.outcome ?? 'error', ...(dr.fault ? { fault: dr.fault.code } : {}) },
       };
       Object.assign(proposal, { steps: input.steps, lanes: input.lanes });
       pushMsg({ id: nid(), role: 'proposal', text: input.explanation, proposal });
-      logEvent('agent_proposal', { proposalId: proposal.id, kind: editor, program: input.program, programs: input.programs, steps: input.steps, lanes: input.lanes, explanation: input.explanation, dryRun: proposal.dryRun, promptVersion: PROMPT_VERSION });
+      logEvent('agent_proposal', { proposalId: proposal.id, kind: editor, program: input.program, programs: input.programs, steps: input.steps, lanes: input.lanes, explanation: input.explanation, dryRun: { ...proposal.dryRun, goalsPassed: dr._goalsPassed, goalsTotal: dr._goalsTotal }, promptVersion: PROMPT_VERSION }); // goal counts: logged for analysis, never shown
       return { shownToUser: true, proposalId: proposal.id, dryRun: proposal.dryRun, note: 'The user now sees a preview with Accept / Reject. Summarize the change in one or two sentences; do not repeat the program.' };
     },
     showBlocks: ({ steps, lanes, caption }) => {

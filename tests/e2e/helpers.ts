@@ -18,6 +18,12 @@ export async function runAndWait(page: Page, speed = 10) {
   await page.getByRole('button', { name: /^Run/ }).click();
   await expect.poll(() => app<string>(page, `return T.useApp.getState().runState;`), { timeout: 90_000 }).toBe('idle');
 }
+/** Press Grade (resets the cell and runs the program from the top, or checks hands-on tasks as is) and wait for the result. */
+export async function gradeAndWait(page: Page, speed = 10) {
+  await app(page, `T.host.setSpeed(${speed}); return null;`);
+  await page.getByRole('button', { name: 'Grade', exact: true }).click();
+  await expect.poll(() => app<boolean>(page, `const s = T.useApp.getState(); return !s.grading && s.runState === 'idle' && !!s.grades[s.taskId];`), { timeout: 90_000 }).toBe(true);
+}
 export async function clearStorage(page: Page) {
   await page.goto('/?demo');
   await page.evaluate(async () => { localStorage.clear(); await new Promise<void>((r) => { const q = indexedDB.deleteDatabase('keyval-store'); q.onsuccess = q.onerror = q.onblocked = () => r(); }); });
@@ -55,10 +61,14 @@ export async function finishTour(page: Page, { expectRequired = false } = {}) {
     if (await next.isDisabled()) {
       const target = await page.locator('.tour-spot').getAttribute('data-target');
       if (target === 'pendant-body') {
-        // a "build the program" step: put the whole pick program in (blocks), which satisfies every build step
-        await page.evaluate(() => (window as unknown as { __tandemSetSteps(s: unknown[]): void }).__tandemSetSteps([
-          { home: true }, { move: 'pick.approach' }, { move: 'pick', mode: 'linear' }, { gripper: 'close' }, { move: 'pick.approach', mode: 'linear' }, { home: true },
-        ]));
+        // a "build the program" step: steps 1–3 get the grab (so the tour's first, planned grade fails), step 4 the whole pick
+        const full = (await card.locator('h3').innerText()).startsWith('Step 4');
+        await page.evaluate((full) => (window as unknown as { __tandemSetSteps(s: unknown[]): void }).__tandemSetSteps([
+          { home: true }, { move: 'pick.approach' }, { move: 'pick', mode: 'linear' }, { gripper: 'close' },
+          ...(full ? [{ move: 'pick.approach', mode: 'linear' }, { home: true }] : []),
+        ]), full);
+      } else if (target === 'grade-key') {
+        await gradeAndWait(page);
       } else if (target === 'run-keys') {
         await page.getByRole('toolbar', { name: 'Run controls' }).getByRole('button', { name: /Run/ }).click();
         await page.waitForTimeout(400);

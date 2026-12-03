@@ -67,7 +67,7 @@ export function normalizeToolArgs(name: string, args: Record<string, unknown>): 
 export function makeTools(b: AgentBridge, mode: 'qa' | 'suggest', features: AgentFeatures, multi = false): StructuredToolInterface[] {
   const programInput = multi ? multiInput : singleInput;
   const tools: StructuredToolInterface[] = [
-    tool(async () => out(b.readTask()), { name: 'read_task', description: 'Task brief, goals (with live pass/fail), editor mode and available targets/signals.', schema: z.object({}) }),
+    tool(async () => out(b.readTask()), { name: 'read_task', description: 'Task brief, goals, the user’s latest Grade result, editor mode and available targets/signals.', schema: z.object({}) }),
     tool(async () => out(b.readProgram()), { name: 'read_program', description: 'The user’s current program (JavaScript in code mode; JSON steps + generated JavaScript in blocks mode).', schema: z.object({}) }),
     tool(async () => out(b.readSimState()), { name: 'read_sim_state', description: 'Live robot state: joints, tool pose, gripper, objects, signals, last fault.', schema: z.object({}) }),
     tool(async () => out(b.readLastRun() ?? 'No run yet.'), { name: 'read_last_run', description: 'Trace of the user’s most recent run: each command, its line/block, and the fault if any.', schema: z.object({}) }),
@@ -77,7 +77,7 @@ export function makeTools(b: AgentBridge, mode: 'qa' | 'suggest', features: Agen
     tools.push(
       tool(async (a) => out(await b.dryRun({ ...args(a), from: a.from })), {
         name: 'dry_run',
-        description: 'Run a candidate program on a hidden copy of the cell (starting from the task’s initial state by default) and return the trace, fault and goal results. The user’s scene is not affected.',
+        description: 'Run a candidate program on a hidden copy of the cell (starting from the task’s initial state by default) and return the trace and fault. It does not judge the goals (only the user’s Grade does). The user’s scene is not affected.',
         schema: z.object({ ...programInput, from: z.enum(['initial', 'current']).optional() }),
       }),
       tool(async (a) => out(await b.propose({ ...args(a), explanation: a.explanation })), {

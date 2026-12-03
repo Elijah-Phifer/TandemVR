@@ -9,6 +9,8 @@ A browser-based simulator for programming an articulated collaborative robot arm
 
 These decisions were made while building v1. They take precedence over the sections below where they differ.
 
+- **Grade, not Run, completes a task (§22).** Run is practice from the current state and never shows or judges goals; Grade resets the cell and runs from the top. `passOn` now only picks how Grade works (`run`: graded run; `live`: check the cell as it is). Where earlier sections say a task passes when a run meets every goal, read "when a Grade does".
+
 - **UAIbotJS (R1/R3 resolved).** UAIbotJS is MIT-licensed. Its JS module imports three@0.126 by URL and hard-codes a `#scene` canvas, so it is **not** imported at runtime. Instead:
   - We render with our own Three.js and vendor UAIbot's OBJ meshes to `public/models/uaibot/`, with its LICENSE.
   - `scripts/convert-uaibot.ts` reproduces UAIbot's Object3D link semantics (its `config()` overwrites Euler-z / position-z) as our link-chain format: local = pre · J(q) · post. This keeps the meshes aligned.
@@ -482,7 +484,7 @@ interface TaskDef {
   editor: 'blocks' | 'code';
   starter?: { code?: string; steps?: Step[] };       // steps: a block program (JSON steps) to finish or to fix
   presetTargets?: Record<string, Pose>;              // targets given to the user up front
-  predicates: PredicateDef[];                         // all must pass at program completion
+  predicates: PredicateDef[];                         // all must pass at the end of a Grade run (§22)
   maxSimTimeSec?: number; timeLimitSec?: number;     // timeLimitSec = wall-clock study limit
   hints?: string[];
 }
@@ -909,3 +911,26 @@ All four use two GoFa-class arms side by side, 800 mm apart, both facing +X (`Le
 - No arm picker on the I/O app (signals are shared); Studio edits arms as JSON rather than with base gizmos.
 - `duo-throughput` coordinates by color (`cycle` spawns) instead of syncs, because syncs can't go inside loops.
 - The AI partner's multi-arm tool parameters (`programs`, `lanes`) and prompt section are added only on multi-arm tasks, so single-arm tool schemas and prompt text are unchanged (`sys-v4`).
+
+## 22. Grading
+
+Users test with **Run** and ask to be judged with **Grade**, so an attempt to complete a task is an explicit act we can log and count.
+
+- **Run** starts the program from the cell's current state. It is practice: it never passes a task, and no goal pass/fail is shown anywhere (pendant Home ring and Task checklist, the 3D view goal chip, the AI partner's proposal card).
+- **Grade** is a hardware key on the pendant (`data-tour="grade-key"`), enabled when nothing is running.
+  - `passOn: "run"` tasks: `host.grade()` resets the cell (same seed; taught positions kept), then runs the current program live in the 3D view. While it runs, `useApp.grading` is true: the Program app is locked, the status shows "Grading", the fault card is held back. Pause/Step/speed still work. STOP, Reset or a task change cancels it, logged as `grade_end { cancelled: true }`, with no result kept.
+  - `passOn: "live"` tasks (hands-on, e.g. teaching a position): Grade evaluates the goals against the cell as it is, without resetting or running.
+  - The result (`useApp.grades[taskId]`: pass, per-goal results, outcome, fault, attempt) is kept and checkpointed. It passes when the run completed and every goal passed. A pass shows the success card (re-grading a passed task shows it again; `task_pass` is logged once). A failure shows the grade card: each goal ticked or crossed, the fault if any, "Show in program" and "Ask AI partner about this". Attempts are unlimited.
+- Goal displays show labels and the **latest Grade result only**. Plan steps with a `goal` check tick from it too.
+- **AI partner sees what the user sees** (`sys-v4.3`): `read_task` returns goal labels plus `lastGrade`; `dry_run`/`read_last_run` report outcome, fault and trace but no goal results; the proposal card says "runs without faults" or the fault code. The `agent_proposal` log keeps the dry run's goal counts for analysis.
+- **The tour teaches grading** on its own practice task, `tour-practice` (`TOUR_TASK_ID`; factory-pick, not a level, has a reference solution). Its goals: the gripper holds the part · lifts it straight up, then goes home · runs to completion · no protective stops. The tour switches to it at the start, in the editor the user's real task uses. When it ends, the user is back on their real task (in the study, task 1 starts fresh), and the practice task's program, grades and pass are cleared. The hands-on steps:
+  1. Build home → above the part → down → grab.
+  2. **Grade early**: a planned failure. The half-built program fails only the lift-and-home goal (`tests/unit/tourPractice.test.ts`).
+  3. The grade card step explains green and red goals.
+  4. Add the lift and Go home.
+  5. **Run** to test. The step resets the cell first and waits for the run to finish.
+  6. **Grade** until it passes. The step waits for a passing grade. After one failed grade it says to check the red goals; after two it spells out the whole program.
+  7. "Passed!" points at the now-green goal chip.
+
+  During the tour the success card offers no "next task", and the study top bar shows "Guided tour" with no Skip/Next/timer. The practice task's grade events are logged like any other (`taskId: 'tour-practice'`).
+- **Logging:** `grade_start { taskId, attempt, kind: 'run' | 'state', runId?, programHash? }`, `grade_end { taskId, attempt, pass, goals, outcome, faultCode }` or `{ cancelled: true }`; the graded run's `run_start` carries `grade: true`. Attempt numbers count cancelled grades.
