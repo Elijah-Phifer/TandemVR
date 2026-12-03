@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { SimCore } from '../sim/SimCore';
 import type { FixtureDef, MeshRef, ObjState, SceneDef, Target } from '../sim/types';
-import { poseToM4 } from '../sim/kinematics/arm';
+import { poseToM4, posesMatch } from '../sim/kinematics/arm';
 import { apply, col, mul, pos, type M4 } from '../sim/math/mat4';
 import { RobotVisual } from './robotVisual';
 import { glossy } from './materials';
@@ -84,6 +84,8 @@ export class Scene3D {
   selectedArm: string | null = null;
   private objMeshes = new Map<string, THREE.Group>();
   private targetGroup = new THREE.Group();
+  /** Each drawn target frame with its arm and world position, so the one the TCP sits on can be drawn on top. */
+  private targetMarks: { robot: string; g: THREE.Group; pose: Target['pose']; reached: boolean }[] = [];
   private belts: { tex: THREE.Texture; speed: number; runOutput: string; len: number }[] = [];
   private stream: THREE.Mesh;
   private tcpMarker: THREE.Mesh;
@@ -439,8 +441,8 @@ export class Scene3D {
   }
 
   /** Target frames; `base` places one arm's targets (they are in its base frame) and `tint` colors their dots. */
-  private buildTargets(targets: Record<string, Target>, base?: M4, tint?: string, clear = true) {
-    if (clear) this.targetGroup.clear();
+  private buildTargets(targets: Record<string, Target>, base?: M4, tint?: string, clear = true, robot = '') {
+    if (clear) { this.targetGroup.clear(); this.targetMarks = []; }
     for (const t of Object.values(targets)) {
       const g = new THREE.Group();
       g.matrixAutoUpdate = false;
@@ -461,6 +463,7 @@ export class Scene3D {
       s.position.set(0, 0, -0.03);
       g.add(s);
       this.targetGroup.add(g);
+      this.targetMarks.push({ robot, g, pose: t.pose, reached: false });
     }
   }
 
@@ -565,7 +568,22 @@ export class Scene3D {
     if (key !== this.targetsKey) {
       this.targetsKey = key;
       this.targetGroup.clear();
-      for (const id of sim.robotIds) this.buildTargets(sim.allTargets(id), sim.multi ? sim.baseOf(id) : undefined, sim.multi ? sim.color(id) : undefined, false);
+      this.targetMarks = [];
+      for (const id of sim.robotIds) this.buildTargets(sim.allTargets(id), sim.multi ? sim.baseOf(id) : undefined, sim.multi ? sim.color(id) : undefined, false, id);
+    }
+    // a target the arm is sitting on is inside the gripper: draw it on top so it doesn't look deleted
+    // (same position and tool angle as the pendant's "Here" chip; poses are in each arm's base frame)
+    const tcpAt = new Map(sim.robotIds.map((id) => [id, sim.tcpPose(id)]));
+    for (const m of this.targetMarks) {
+      const reached = posesMatch(tcpAt.get(m.robot)!, m.pose);
+      if (reached === m.reached) continue;
+      m.reached = reached;
+      m.g.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        (o.material as THREE.Material).depthTest = !reached;
+        o.renderOrder = reached ? 11 : 0;
+        if (o.geometry instanceof THREE.SphereGeometry) o.scale.setScalar(reached ? 1.5 : 1);
+      });
     }
 
     // TCP marker + gizmo proxy (selected arm, world frame)

@@ -1,6 +1,18 @@
 import { DEG, I4, fromEulerXYZ, mul, rotX, rotZ, trans, withPos, type M4 } from '../math/mat4';
 import type { ArmDef, ArmJson, ArmLink, Pose } from '../types';
 
+/**
+ * True when two poses (mm / degrees) are the same position *and* tool orientation, within tolerance.
+ * Orientation is compared as the angle between the rotations, so 180° vs -180° Euler forms still match.
+ */
+export function posesMatch(a: Pose, b: Pose, mm = 1.5, deg = 1): boolean {
+  if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > mm) return false;
+  const A = poseToM4(a), B = poseToM4(b);
+  let tr = 0; // trace(Aᵀ·B) over the 3×3 rotation block
+  for (const k of [0, 1, 2, 4, 5, 6, 8, 9, 10]) tr += A[k] * B[k];
+  return Math.acos(Math.min(1, Math.max(-1, (tr - 1) / 2))) <= deg * DEG;
+}
+
 export function poseToM4(p: Pose): M4 {
   return withPos(fromEulerXYZ(p.rx * DEG, p.ry * DEG, p.rz * DEG), [p.x / 1000, p.y / 1000, p.z / 1000]);
 }

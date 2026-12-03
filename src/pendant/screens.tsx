@@ -4,6 +4,7 @@ import { laneTargets, useApp, updateWorkspace, type PendantScreen } from '../sto
 import { ArmPicker } from './ArmPicker';
 import { ARMS, TASKS } from '../content';
 import { host } from '../simHost';
+import { posesMatch } from '../sim/kinematics/arm';
 import { Icon } from '../ui/icons';
 import { Markdown } from '../ui/Markdown';
 import { BlocksEditor } from '../blocks/BlocksEditor';
@@ -164,12 +165,28 @@ function LaneStatus() {
 }
 
 // ---------------------------------------------------------------- Positions
+/** The target `robot`'s TCP is sitting on (same position and tool angle), updated from the render loop. */
+function useReachedTarget(robot: string): string | null {
+  const [here, setHere] = useState<string | null>(null);
+  useEffect(() => {
+    const off = host.onFrame((sim) => {
+      if (!sim.robotIds.includes(robot)) return setHere(null);
+      const c = sim.tcpPose(robot);
+      const t = Object.values(sim.allTargets(robot)).find((t) => posesMatch(c, t.pose));
+      setHere(t?.name ?? null);
+    });
+    return () => { off(); };
+  }, [robot]);
+  return here;
+}
+
 export function PositionsScreen() {
   const ws = useApp((s) => s.workspaces[s.taskId]);
   const running = useApp((s) => s.runState !== 'idle');
   useApp((s) => s.arm);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const here = useReachedTarget(host.sim ? host.arm() : '');
   if (!ws || !host.sim) return null;
   const arm = host.arm();
   const multi = host.sim.multi;
@@ -185,8 +202,8 @@ export function PositionsScreen() {
           <input className="field" autoFocus value={draft} style={{ height: 26, width: 130, fontFamily: 'var(--mono)' }}
             onChange={(e) => setDraft(e.target.value)} onBlur={() => commit(t.name)}
             onKeyDown={(e) => { if (e.key === 'Enter') commit(t.name); if (e.key === 'Escape') setEditing(null); }} />
-        ) : <div className="name">{t.name}</div>}
-        <div className="xyz">{t.pose.x.toFixed(0)}, {t.pose.y.toFixed(0)}, {t.pose.z.toFixed(0)} mm</div>
+        ) : <div className="name">{t.name}{here === t.name && <span className="chip leaf here-chip" title="The arm is at this position">Here</span>}</div>}
+        <div className="xyz" title="Position (mm) and tool angle (degrees)">{t.pose.x.toFixed(0)}, {t.pose.y.toFixed(0)}, {t.pose.z.toFixed(0)} mm<span className="rot">Rx {t.pose.rx.toFixed(0)}° Ry {t.pose.ry.toFixed(0)}° Rz {t.pose.rz.toFixed(0)}°</span></div>
       </div>
       <div className="acts">
         <button className="btn sm" title={`Move the arm to ${t.name}`} disabled={running} onClick={() => host.gotoTarget(t.name)}><Icon.go width={13} height={13} /> Go to</button>
