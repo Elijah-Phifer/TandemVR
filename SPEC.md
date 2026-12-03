@@ -231,7 +231,7 @@ Tandem/
 │  └─ functions/                 # emulator tests
 └─ .github/workflows/
    ├─ ci.yml                     # lint, typecheck, unit, e2e (mock LLM), emulator tests
-   └─ deploy.yml                 # Pages deploy on main; functions + rules deploy
+   └─ deploy.yml                 # Pages deploy on main; functions + rules deploy (opt-in)
 ```
 
 ---
@@ -662,7 +662,7 @@ A checkpoint is written to `checkpoint/current` (and IndexedDB) on every `progra
 - `src/config.ts` reads `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, `VITE_LLM_PROXY_URL` and `VITE_APP_VERSION` (git SHA).
 - `deploy.yml`, on push to `main`:
   - Job 1: `npm ci && npm run build` → GitHub Pages.
-  - Job 2: `firebase deploy --only functions,firestore:rules` using the `FIREBASE_SERVICE_ACCOUNT` secret.
+  - Job 2 (off unless the repo variable `DEPLOY_FUNCTIONS=true`): `firebase deploy --only functions,firestore:rules` using the `FIREBASE_SERVICE_ACCOUNT` secret. By default functions and rules are deployed by hand: `firebase deploy --only functions,firestore:rules --project tandem-cobot`, with `ALLOWED_ORIGINS` and `IP_SALT` in the gitignored `functions/.env.tandem-cobot`.
 - Local development: `npm run dev` (Vite) and `npm run emulators` (Auth, Functions, Firestore). `VITE_LLM_PROXY_URL` points at the emulator, and the function's OpenAI base URL can be overridden with `LLM_UPSTREAM_URL` (used by the mock LLM in tests).
 - Scripts: `dev`, `build`, `preview`, `lint`, `typecheck`, `test` (vitest), `test:e2e` (playwright), `test:functions` (emulator), `docs:index`, `codes:gen`, `logs:export`.
 

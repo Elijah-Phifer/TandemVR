@@ -30,7 +30,11 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v4
   firebase:
-    if: ${{ vars.VITE_FIREBASE_PROJECT_ID != '' }}
+    # Off by default: functions + rules are deployed by hand
+    #   firebase deploy --only functions,firestore:rules --project tandem-cobot
+    # To deploy on every push instead, set the repo variable DEPLOY_FUNCTIONS=true
+    # and add the FIREBASE_SERVICE_ACCOUNT and IP_SALT secrets.
+    if: ${{ vars.DEPLOY_FUNCTIONS == 'true' && vars.VITE_FIREBASE_PROJECT_ID != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

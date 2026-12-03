@@ -51,8 +51,7 @@ Examples are in `public/models/examples/`: the "Tandem Mini 6" URDF arm, plus th
 
 1. Under **Settings → Pages**, set the source to **GitHub Actions**.
 2. Add repository variables `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, `VITE_LLM_PROXY_URL`, `VITE_FUNCTIONS_URL`, `VITE_DEMO_MODELS` and `ALLOWED_ORIGINS` (e.g. `https://<you>.github.io`).
-3. Add repository secrets `FIREBASE_SERVICE_ACCOUNT` (JSON key) and `IP_SALT`.
-4. Every push to `main` builds and deploys.
+3. Every push to `main` builds and deploys the site. Functions are deployed by hand (see below) unless you opt in to CI deploys: set the repository variable `DEPLOY_FUNCTIONS=true` and add the secrets `FIREBASE_SERVICE_ACCOUNT` (JSON key) and `IP_SALT`.
 
 **Backend: Firebase** (Blaze plan, needed for Functions and Secret Manager)
 
@@ -64,7 +63,7 @@ Examples are in `public/models/examples/`: the "Tandem Mini 6" URDF arm, plus th
    - `limits.demo` and `limits.study` (requests and tokens per day)
    - `demoDailyTokenBudget`
    - `maxOutputTokens`
-4. The deploy workflow deploys `functions` and `firestore.rules`. To deploy manually, run `firebase deploy --only functions,firestore:rules`.
+4. Deploy `functions` and `firestore.rules` by hand: put `ALLOWED_ORIGINS` (e.g. `https://<you>.github.io,http://localhost:5173`) and `IP_SALT` in `functions/.env.<project-id>` (gitignored), then run `firebase deploy --only functions,firestore:rules --project <project-id>`. Redeploy whenever `functions/` or `firestore.rules` changes, or the site moves to a new address.
 
 **Running a study**
 
