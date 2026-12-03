@@ -2,6 +2,12 @@
 
 Programs start at the "When Run is pressed" block. Blocks that aren't attached below it are greyed out and ignored.
 
+## Copy, paste and duplicate
+- Copying a block takes it **and every block attached below it**. Select a block and press Ctrl+C (Cmd+C on a Mac), then Ctrl+V (Cmd+V) to paste the copy; Ctrl+X (Cmd+X) cuts the block and everything below it.
+- Select the "When Run is pressed" block (or an arm's column header) and copy to take the whole program.
+- Right-click a block for "Copy N blocks" and "Duplicate N blocks (this one and everything below)"; right-click empty space for "Paste N blocks here". Pasted blocks land loose: drag them into place under the program.
+- The plain "Duplicate" item still copies just one block.
+
 ## Motion
 - Go home (speed %): joint move to the home configuration.
 - Move to [target] [joint move | straight line] speed %: a joint move is fastest; a straight line keeps the tool on a line, for approach and retreat. The target dropdown lists taught and cell targets, and "＋ Teach current pose…" teaches a new target directly from the dropdown.
@@ -13,7 +19,7 @@ Programs start at the "When Run is pressed" block. Blocks that aren't attached b
 
 ## Signals
 - Wait until [input] is [value] (timeout s, 0 = forever): e.g. wait until part_present is true.
-- If [input] is [value] … otherwise …: e.g. if part_color is red.
+- If [input] is [value] … otherwise …: e.g. if part_color is red. The input is checked at that moment, so check part_color **while the part is still waiting at the sensor, before picking it**: after the gripper lifts the part the sensor reads none. For sorting: Wait until part_present is true → If part_color is red [pick, Move to red.drop, Open gripper] otherwise If part_color is green […] otherwise […blue]. Or save it first: set a variable to the part_color value block, then pick, then use the variable.
 - Set [output] to [value]: e.g. set conveyor_run to false.
 - sensor [input]: the current value, for use in comparisons.
 

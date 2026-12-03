@@ -36,6 +36,12 @@ test('study happy path: teach → fault → AI fix → pour → resume → finis
   await page.getByRole('button', { name: 'J1 plus' }).click();
   await page.getByRole('button', { name: 'Hand guide' }).click();
   expect(await page.evaluate(() => (window as unknown as { __tandemGuide: (dx: number) => boolean }).__tandemGuide(50))).toBe(true);
+  await page.getByRole('button', { name: 'Hand guide' }).click();
+  // P1 has to be just above the part: bring the gripper over it, then teach
+  await pendant(page, 'Positions');
+  await page.locator('.target-row', { hasText: 'pick.approach' }).getByRole('button', { name: /Go to/ }).click();
+  await page.waitForFunction(() => !(window as unknown as { __tandem: { host: { sim: { busy(): boolean } } } }).__tandem.host.sim.busy());
+  await pendant(page, 'Jog');
   await page.getByRole('button', { name: 'Teach position' }).click();
   await pendant(page, 'Positions');
   await expect(page.locator('.target-row .name', { hasText: /^P1$/ })).toBeVisible();
@@ -73,7 +79,7 @@ test('study happy path: teach → fault → AI fix → pour → resume → finis
   expect(await blocksJson()).toContain('gripper_close');
   await runAndWait(page);
   await expect(page.getByText('TASK COMPLETE')).toBeVisible();
-  await page.getByRole('button', { name: /Finish/ }).click();
+  await page.locator('.success-card').getByRole('button', { name: /Finish/ }).click(); // the card's button (the top bar has one too)
   await page.waitForURL(/example\.org/);
   expect(page.url()).toContain('pid=TEST-SUGGEST-1');
 

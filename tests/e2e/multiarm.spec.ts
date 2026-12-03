@@ -65,6 +65,19 @@ test('two-lane blocks: Together blocks twin and line up, both lanes run, an arm 
   });
   await settled(page, (r) => r.A.length === 1 && r.B.length === 1 && aligned(r));
 
+  // finish like the brief says: the left arm leads one Move together to ready.low and the right arm follows (its twin appears by itself)
+  await page.evaluate(() => {
+    const { ws, Blockly } = (window as unknown as { __tandemBlockly: { ws: any; Blockly: any } }).__tandemBlockly; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const hatA = ws.getTopBlocks(false).find((b: { robot?: string }) => b.robot === 'A');
+    let last = hatA; while (last.getNextBlock()) last = last.getNextBlock();
+    Blockly.Events.setGroup(true);
+    const b = ws.newBlock('sync_move'); b.initSvg(); b.render();
+    b.setFieldValue('ready.low', 'TARGET');
+    last.nextConnection.connect(b.previousConnection);
+    Blockly.Events.setGroup(false);
+  });
+  await settled(page, (r) => r.A.length === 2 && r.B.length === 2 && aligned(r));
+
   // run: the right arm waits for the left one
   await app(page, `T.host.setSpeed(2); return null;`);
   await page.getByRole('button', { name: /^Run/ }).click();
@@ -72,7 +85,7 @@ test('two-lane blocks: Together blocks twin and line up, both lanes run, an arm 
   await expect.poll(() => app<number>(page, `return document.querySelectorAll('.blocklyWaiting').length;`)).toBeGreaterThan(0);
   await expect.poll(() => app<string>(page, `return T.useApp.getState().runState;`), { timeout: 60_000 }).toBe('idle');
   const preds = await app<boolean[]>(page, `return T.useApp.getState().predicates.map((p) => p.pass);`);
-  expect(preds).toEqual([true, true, true, true]);
+  expect(preds).toEqual([true, true, true, true, true, true]); // incl. both arms finishing at ready.low
   await expect(page.locator('.success-card')).toBeVisible();
 });
 

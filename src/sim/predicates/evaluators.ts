@@ -3,7 +3,11 @@ import type { PredicateDef, PredicateResult, SceneDef, SimState, Target } from '
 import { inRegion } from '../world/sensors';
 import { isHeld, objectCenter, objectTopZ, tiltOf } from '../world/objects';
 
-export interface PredicateCtx { scene: SceneDef; targets: Record<string, Target>; programCompleted: boolean; runStartTime: number; runFaults: number; totalLiquid: number }
+export interface PredicateCtx {
+  scene: SceneDef; targets: Record<string, Target>; programCompleted: boolean; runStartTime: number; runFaults: number; totalLiquid: number;
+  /** Every arm's targets (taught + scene), in that arm's base frame. Falls back to `targets` for the first arm. */
+  robotTargets?: Record<string, Record<string, Target>>;
+}
 
 const DEG = Math.PI / 180;
 
@@ -19,7 +23,9 @@ function defaultLabel(p: PredicateDef): string {
     case 'noFaults': return 'No protective stops';
     case 'simTimeBelow': return `Cycle finishes within ${p.sec}s`;
     case 'programCompleted': return 'Program runs to completion';
-    case 'targetTaught': return `Target “${p.name}” is taught${p.robot ? ` on arm ${p.robot}` : ''}`;
+    case 'targetTaught': return `Target “${p.name}” is taught${p.near ? ` near ${p.near}` : ''}${p.robot ? ` on arm ${p.robot}` : ''}`;
+    case 'visitedInOrder': return `${p.robot ? `Arm ${p.robot} visits` : 'Visits'} ${p.targets.map((t) => (t === '@home' ? 'home' : t)).join(', then ')}`;
+    case 'evenlySpaced': return `${p.kind}s in ${p.region} are ${p.pitchMm} mm apart`;
     case 'holding': return `${p.robot ? `Arm ${p.robot}'s gripper` : 'Gripper'} holds ${p.object ?? 'a part'}`;
     case 'objectOn': return `${p.object} sits on ${p.on}`;
     case 'handedOver': return `${p.object} handed from arm ${p.from} to arm ${p.to}`;
@@ -31,6 +37,7 @@ export function evaluate(p: PredicateDef, s: SimState, ctx: PredicateCtx): Predi
   const label = p.label ?? defaultLabel(p);
   const region = (id: string) => ctx.scene.regions.find((r) => r.id === id);
   const free = (id: string) => !isHeld(s, id);
+  const targetsOf = (robot?: string): Record<string, Target> => (robot ? ctx.robotTargets?.[robot] : undefined) ?? (robot ? s.robots[robot]?.targets ?? {} : ctx.robotTargets?.[Object.keys(s.robots)[0]] ?? ctx.targets);
   switch (p.type) {
     case 'objectInRegion': {
       const o = s.objects.find((x) => x.id === p.object); const r = region(p.region);
@@ -88,7 +95,45 @@ export function evaluate(p: PredicateDef, s: SimState, ctx: PredicateCtx): Predi
       return { label, pass: ctx.programCompleted && t < p.sec, detail: `${t.toFixed(1)}s` };
     }
     case 'programCompleted': return { label, pass: ctx.programCompleted };
-    case 'targetTaught': return { label, pass: (p.robot ? s.robots[p.robot]?.targets[p.name] : ctx.targets[p.name])?.source === 'taught' };
+    case 'targetTaught': {
+      const t = p.robot ? s.robots[p.robot]?.targets[p.name] : ctx.targets[p.name];
+      if (t?.source !== 'taught') return { label, pass: false };
+      if (!p.near) return { label, pass: true };
+      const ref = targetsOf(p.robot)[p.near];
+      if (!ref) return { label, pass: false, detail: `unknown target ${p.near}` };
+      const dxy = Math.hypot(t.pose.x - ref.pose.x, t.pose.y - ref.pose.y), dz = t.pose.z - ref.pose.z;
+      const pass = dxy <= (p.nearXyMm ?? 40) && dz >= (p.nearZMinMm ?? 0) && dz <= (p.nearZMaxMm ?? 200);
+      return { label, pass, detail: pass ? undefined : `${Math.round(dxy)} mm to the side, ${Math.round(dz)} mm above ${p.near}` };
+    }
+    case 'visitedInOrder': {
+      const robot = p.robot ?? Object.keys(s.robots)[0];
+      const stops = s.robots[robot]?.stops ?? [];
+      const tgts = targetsOf(p.robot);
+      const tol = p.tolMm ?? 5;
+      let i = 0;
+      for (const st of stops) {
+        if (i >= p.targets.length) break;
+        const want = p.targets[i];
+        const hit = want === '@home' ? !!st.home : !!tgts[want] && Math.hypot(st.x - tgts[want].pose.x, st.y - tgts[want].pose.y, st.z - tgts[want].pose.z) <= tol;
+        if (hit) i++;
+      }
+      return { label, pass: i >= p.targets.length, detail: `${i}/${p.targets.length}` };
+    }
+    case 'evenlySpaced': {
+      const r = region(p.region);
+      const objs = r ? s.objects.filter((o) => o.kind === p.kind && free(o.id) && inRegion(r, objectCenter(o), 5)) : [];
+      const need = p.count ?? 2;
+      if (objs.length < Math.max(2, need)) return { label, pass: false, detail: `${objs.length}/${need}` };
+      const pts = objs.map((o) => pos(o.pose));
+      // line them up along the direction they spread the most, then check each gap
+      const spread = (k: 0 | 1) => Math.max(...pts.map((q) => q[k])) - Math.min(...pts.map((q) => q[k]));
+      const axis = spread(0) >= spread(1) ? 0 : 1;
+      pts.sort((a, b) => a[axis] - b[axis]);
+      const gaps = pts.slice(1).map((q, j) => Math.hypot(q[0] - pts[j][0], q[1] - pts[j][1]) * 1000);
+      const tol = p.tolMm ?? 8;
+      const pass = gaps.every((g) => Math.abs(g - p.pitchMm) <= tol);
+      return { label, pass, detail: gaps.map((g) => `${Math.round(g)}`).join(', ') + ' mm' };
+    }
     case 'holding': {
       const robots = p.robot ? [s.robots[p.robot]].filter(Boolean) : Object.values(s.robots);
       return { label, pass: robots.some((r) => (p.object ? r.holding?.id === p.object : !!r.holding)) };

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { installStackClipboard } from './clipboard';
 import * as Blockly from 'blockly';
 import { javascriptGenerator } from 'blockly/javascript';
 import * as En from 'blockly/msg/en';
@@ -25,6 +26,7 @@ export function BlocksEditor({ onCode }: { onCode: (js: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const wsRef = useRef<Blockly.WorkspaceSvg | null>(null);
   const taskId = useApp((s) => s.taskId);
+  const wsEpoch = useApp((s) => s.wsEpoch);
   const highlight = useApp((s) => s.highlight);
   const laneStates = useApp((s) => s.laneStates);
   const fault = useApp((s) => s.fault);
@@ -32,6 +34,7 @@ export function BlocksEditor({ onCode }: { onCode: (js: string) => void }) {
 
   useEffect(() => {
     defineBlocks();
+    installStackClipboard();
     const sim = host.sim;
     const multi = !!sim?.multi;
     const order = sim?.robotIds ?? ['A'];
@@ -127,7 +130,7 @@ export function BlocksEditor({ onCode }: { onCode: (js: string) => void }) {
     const ro = new ResizeObserver(() => { Blockly.svgResize(ws); relayout?.(); });
     ro.observe(ref.current!);
     return () => { unsub(); ro.disconnect(); ws.dispose(); if (snapTimer) clearTimeout(snapTimer); };
-  }, [taskId, onCode]);
+  }, [taskId, onCode, wsEpoch]);
 
   useEffect(() => {
     const ws = wsRef.current; if (!ws) return;

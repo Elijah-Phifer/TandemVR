@@ -1,12 +1,12 @@
 {
   "id": "pilot",
-  "version": "3",
+  "version": "4",
   "conditions": {
     "suggest": {
       "agent": {
         "mode": "suggest",
         "model": "gpt-5-mini",
-        "promptVersion": "sys-v4",
+        "promptVersion": "sys-v4.1",
         "features": {
           "visuals": false,
           "plans": false,
@@ -23,7 +23,7 @@
       "agent": {
         "mode": "qa",
         "model": "gpt-5-mini",
-        "promptVersion": "sys-v4",
+        "promptVersion": "sys-v4.1",
         "features": {
           "visuals": false,
           "plans": false,
@@ -39,7 +39,7 @@
     "off": {
       "agent": {
         "mode": "off",
-        "promptVersion": "sys-v4"
+        "promptVersion": "sys-v4.1"
       },
       "taskSequence": [
         "tut-jog-teach",

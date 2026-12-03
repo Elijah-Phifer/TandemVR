@@ -5,7 +5,8 @@ import { useApp } from '../store';
 import { Icon } from '../ui/icons';
 import { logEvent } from '../study/logger';
 import { FAULT_HELP } from '../sim/types';
-import { ARMS } from '../content';
+import { ARMS, DEMO_TASKS, TASKS } from '../content';
+import { advanceTask } from '../study/session';
 import { go } from '../pendant/screens';
 import { soundFrame } from '../audio/sound';
 import { onGhost, playGhost } from './ghost';
@@ -160,12 +161,46 @@ export function Viewport({ onAskAgent }: { onAskAgent?: () => void }) {
           </div>
         </div>
       )}
-      {showSuccess && (
-        <div className="fault-card success-card" role="status">
-          <div className="row"><span className="code">TASK COMPLETE</span><span className="grow" />
-            <button className="icon-btn" aria-label="Dismiss" onClick={() => set({ showSuccess: false })}><Icon.x /></button></div>
-          <div className="title">Nicely done — every goal is met.</div>
+      {showSuccess && <SuccessCard onDismiss={() => set({ showSuccess: false })} />}
+    </div>
+  );
+}
+
+/** Task passed: says what comes next and offers one big button to go there. */
+function SuccessCard({ onDismiss }: { onDismiss: () => void }) {
+  const mode = useApp((s) => s.mode);
+  const taskId = useApp((s) => s.taskId);
+  const study = useApp((s) => s.study);
+  const taskIndex = useApp((s) => s.taskIndex);
+  const running = useApp((s) => s.runState !== 'idle');
+  const seq = mode === 'study' && study ? study.taskSequence : DEMO_TASKS;
+  const i = mode === 'study' ? taskIndex : seq.indexOf(taskId);
+  const nextId = i >= 0 ? seq[i + 1] : undefined;
+  const next = nextId ? TASKS[nextId] : undefined;
+  const go = () => {
+    if (mode === 'study') { void advanceTask('pass'); return; }
+    if (nextId) host.loadTask(nextId); // demo (logs nothing); study advances above, which logs task_pass
+  };
+  return (
+    <div className="fault-card success-card" role="status" aria-live="polite">
+      <div className="row">
+        <span className="success-badge"><Icon.check width={14} height={14} /></span>
+        <span className="code">TASK COMPLETE</span><span className="grow" />
+        <button className="icon-btn" aria-label="Dismiss" onClick={onDismiss}><Icon.x /></button>
+      </div>
+      <div className="title">Nicely done — every goal is met.</div>
+      {next ? (
+        <div className="success-next">
+          <span className="muted">Up next: <b>{next.title}</b></span>
+          <button className="btn leaf next-btn" autoFocus disabled={running} onClick={go}>Go to next task <Icon.chevron width={14} height={14} /></button>
         </div>
+      ) : mode === 'study' ? (
+        <div className="success-next">
+          <span className="muted">That was the last task.</span>
+          <button className="btn leaf next-btn" autoFocus disabled={running} onClick={go}>Finish <Icon.chevron width={14} height={14} /></button>
+        </div>
+      ) : (
+        <div className="success-next"><span className="muted">You finished every task! Pick any task from the numbers at the top to try it again, or switch to Code or another robot in Settings.</span></div>
       )}
     </div>
   );

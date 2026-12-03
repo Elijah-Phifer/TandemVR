@@ -24,12 +24,16 @@ describe('every task has a passing reference solution', () => {
       expect(failed).toEqual([]);
     });
   }
-  it('tut-jog-teach passes live once P1 is taught', () => {
+  it('tut-jog-teach passes live once P1 is taught just above the part (not anywhere)', () => {
     const t = TASKS['tut-jog-teach'];
     const sim = simFor('tut-jog-teach');
     const ctx = () => ({ scene: sim.scene, targets: sim.allTargets(), programCompleted: false, runStartTime: 0, runFaults: 0, totalLiquid: 0 });
     expect(evaluateAll(t.predicates, sim.s, ctx())[0].pass).toBe(false);
-    sim.setTargets({ P1: { name: 'P1', pose: sim.tcpPose(), q: sim.rs().q, source: 'taught' } });
+    sim.setTargets({ P1: { name: 'P1', pose: sim.tcpPose(), q: sim.rs().q, source: 'taught' } }); // at home: not above the part
+    expect(evaluateAll(t.predicates, sim.s, ctx())[0].pass).toBe(false);
+    const above = { ...sim.allTargets()['pick'].pose };
+    above.z += 60;
+    sim.setTargets({ P1: { name: 'P1', pose: above, source: 'taught' } });
     expect(evaluateAll(t.predicates, sim.s, ctx())[0].pass).toBe(true);
   });
 });

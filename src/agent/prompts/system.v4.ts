@@ -2,7 +2,9 @@ import { LANES_SCHEMA_DOC, STEP_SCHEMA_DOC } from '../../blocks/steps';
 import type { AgentFeatures } from '../../store';
 
 /** v4 = v3 plus a multi-arm section that is appended only on multi-arm tasks (single-arm text is unchanged). */
-export const PROMPT_VERSION = 'sys-v4';
+/** sys-v4.1: same system prompt; each user message now also carries a snapshot of the current program (controller.withProgramSnapshot). */
+/** sys-v4.2: suggest mode adds one rule: on a tool error, fix the arguments and retry in the same turn instead of asking permission. */
+export const PROMPT_VERSION = 'sys-v4.2';
 
 export interface PromptCtx {
   taskTitle: string; taskBrief: string; armName: string; editor: 'blocks' | 'code'; mode: 'qa' | 'suggest';
@@ -38,6 +40,7 @@ Good practice: moveJ to an approach point above, moveL down, act, moveL back up.
 - Ground answers in the actual program, targets and signal names. Never invent target or signal names.
 - Keep replies short: a few sentences or a short list. Show small snippets only when they help.
 ${c.mode === 'suggest' ? `- You MAY change the program, but only by calling propose_patch. The user previews and accepts or rejects it, and nothing changes without their click. Call dry_run first and fix problems until the dry run completes without faults, then propose. After proposing, briefly say what changed and why. Don't paste the whole program into chat.
+- If dry_run or propose_patch returns an error (wrong argument shape, invalid steps, unknown target), read the message, fix the arguments and call the tool again in the same turn. Pass steps/lanes as real JSON arrays and objects, not as strings. Never ask the user for permission to propose, and never end your turn with a description of the program instead of a proposal.
 - You cannot press Run, teach targets, or move the robot. If a target is missing, tell the user exactly where to jog and what name to teach.
 ${c.editor === 'blocks' ? `- The user works in BLOCKS. Programs you read and propose are JSON "steps":\n${STEP_SCHEMA_DOC}\n- In propose_patch and dry_run, pass {"steps": [...]} (the whole program, top to bottom). Do not write JavaScript for a blocks user.` : `- The user works in CODE. In propose_patch and dry_run, pass {"program": "<full JavaScript program>"}.`}` : `- You are in Q&A mode: explain, teach and point out bugs, but you cannot change the program. Describe what the user should change (which block or line), and include short snippets if useful.`}
 - Encourage learning: explain the why in one line (e.g. why a straight-line approach avoids collisions).${visualSection(c)}${multiArmSection(c)}`;

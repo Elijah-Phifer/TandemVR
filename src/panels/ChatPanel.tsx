@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { logEvent } from '../study/logger';
 import { useApp, type ChatMsg } from '../store';
@@ -26,14 +26,12 @@ function suggestions() {
   ];
 }
 
-const POS_KEY = 'tandem.agentPos';
-type Pos = { right: number; bottom: number };
-function loadPos(): Pos {
-  try { const p = JSON.parse(localStorage.getItem(POS_KEY) ?? 'null'); if (p && typeof p.right === 'number' && typeof p.bottom === 'number') return p; } catch { /* storage unavailable */ }
-  const pw = (document.querySelector('.pendant') as HTMLElement | null)?.offsetWidth ?? 540;
-  return { right: pw + 40, bottom: 84 };
+type Pos = { left: number; top: number };
+const MARGIN = 12;
+/** Keep the whole window on screen (header first, if the viewport is shorter than the window). */
+function clamp(p: Pos, w: number, h: number): Pos {
+  return { left: Math.max(MARGIN, Math.min(p.left, innerWidth - w - MARGIN)), top: Math.max(MARGIN, Math.min(p.top, innerHeight - h - MARGIN)) };
 }
-function savePos(p: Pos) { try { localStorage.setItem(POS_KEY, JSON.stringify(p)); } catch { /* storage unavailable */ } }
 
 export function setAgentOpen(open: boolean) {
   if (useApp.getState().agentOpen === open) return;
@@ -58,31 +56,39 @@ export function AgentButton() {
   );
 }
 
-/** Expanded AI partner: a floating window you can drag anywhere. Its bottom-right corner is remembered. */
+/** Expanded AI partner: a floating window that opens centered on screen every time and can be dragged while open. */
 export function AgentDock() {
   const open = useApp((s) => s.agentOpen);
-  const [pos, setPos] = useState<Pos>(loadPos);
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<Pos | null>(null);
+  const size = () => ({ w: ref.current?.offsetWidth ?? 384, h: ref.current?.offsetHeight ?? 560 });
+  // measure before paint, then center (no flash at a wrong spot)
+  useLayoutEffect(() => {
+    if (!open) { setPos(null); return; }
+    const { w, h } = size();
+    setPos(clamp({ left: Math.round((innerWidth - w) / 2), top: Math.round((innerHeight - h) / 2) }, w, h));
+  }, [open]);
   useEffect(() => {
-    const fit = () => setPos((p) => ({ right: Math.min(Math.max(8, p.right), innerWidth - 200), bottom: Math.min(Math.max(8, p.bottom), innerHeight - 120) }));
-    addEventListener('resize', fit); fit();
+    if (!open) return;
+    const fit = () => { const { w, h } = size(); setPos((p) => (p ? clamp(p, w, h) : p)); };
+    addEventListener('resize', fit);
     return () => removeEventListener('resize', fit);
-  }, []);
+  }, [open]);
   const drag = useRef<{ x: number; y: number; start: Pos } | null>(null);
   if (!open) return null;
   const onDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('button, select, textarea, input')) return;
+    if (!pos || (e.target as HTMLElement).closest('button, select, textarea, input')) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { x: e.clientX, y: e.clientY, start: pos };
   };
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current; if (!d) return;
-    const el = e.currentTarget.closest('.agent-float') as HTMLElement;
-    const w = el?.offsetWidth ?? 380, h = el?.offsetHeight ?? 500;
-    setPos({ right: Math.min(Math.max(8, d.start.right - (e.clientX - d.x)), innerWidth - w - 8), bottom: Math.min(Math.max(8, d.start.bottom - (e.clientY - d.y)), innerHeight - h - 8) });
+    const { w, h } = size();
+    setPos(clamp({ left: d.start.left + (e.clientX - d.x), top: d.start.top + (e.clientY - d.y) }, w, h));
   };
-  const onUp = () => { if (drag.current) savePos(pos); drag.current = null; };
+  const onUp = () => { drag.current = null; };
   return (
-    <div className="agent-float" style={{ right: pos.right, bottom: pos.bottom }}>
+    <div ref={ref} className="agent-float" style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' }}>
       <ChatPanel dragProps={{ onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp }} onCollapse={() => setAgentOpen(false)} />
     </div>
   );

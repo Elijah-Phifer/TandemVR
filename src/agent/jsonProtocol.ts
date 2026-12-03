@@ -4,6 +4,7 @@
  */
 import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from '@langchain/core/messages';
 import type { StructuredToolInterface } from '@langchain/core/tools';
+import { normalizeToolArgs } from './tools';
 import type { ChatOpenAI } from '@langchain/openai';
 import { z } from 'zod';
 import { MAX_TOOL_CALLS, trimHistory, type TurnCallbacks } from './graph';
@@ -43,7 +44,7 @@ export async function runJsonProtocolTurn(opts: { model: ChatOpenAI; tools: Stru
     const id = `j${i}`;
     opts.cb.onToolStart(id, action.tool, action.args);
     let result: string;
-    try { result = t ? String(await t.invoke(action.args)) : `Unknown tool ${action.tool}`; } catch (e) { result = `Error: ${(e as Error).message}`; }
+    try { result = t ? String(await t.invoke(normalizeToolArgs(action.tool, action.args))) : `Unknown tool ${action.tool}`; } catch (e) { result = `Error: ${(e as Error).message}`; }
     opts.cb.onToolEnd(id, action.tool, result);
     msgs.push(new HumanMessage(`TOOL RESULT (${action.tool}):\n${result}`));
   }

@@ -1,5 +1,5 @@
 {
-  "id": "factory-pick-one", "title": "Pick from the conveyor", "sceneId": "factory-pick", "armId": "gofa-like", "seed": 3,
+  "id": "factory-pick-one", "title": "Pick from the conveyor", "sceneId": "factory-pick", "armId": "kuka-kr5", "seed": 3,
   "editor": "blocks", "passOn": "run",
   "brief": "A part arrives on the conveyor. **Wait** until the sensor `part_present` sees it, pick it up and place it on the **fixture plate**.\n\nUse the approach targets so the gripper comes straight down onto the part.",
   "predicates": [{ "type": "countInRegion", "kind": "part", "region": "plate", "count": 1, "label": "Part placed on the fixture" }, { "type": "programCompleted" }, { "type": "noFaults" }],

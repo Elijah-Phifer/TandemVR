@@ -2,11 +2,11 @@
   "id": "factory-bin-three",
   "title": "Finish the loop",
   "sceneId": "factory-pick",
-  "armId": "ur-like",
+  "armId": "kuka-kr5",
   "seed": 4,
   "editor": "blocks",
   "passOn": "run",
-  "brief": "Three parts arrive one after another, and every one has to go into the **reject bin**.\n\nThe program is half written: the **Repeat 3 times** loop already waits for a part and moves down to it. Finish the loop where the note says so: **grab** the part, lift it **straight up**, move to `bin.drop` and **let go**.\n\nThis cell uses a different cobot — your positions still work by name.",
+  "brief": "Three parts arrive one after another, and every one has to go into the **reject bin**.\n\nThe program is half written: the **Repeat 3 times** loop already waits for a part and moves down to it. Finish the loop where the note says so: **grab** the part, lift it **straight up**, move to `bin.drop` and **let go**.",
   "predicates": [
     {
       "type": "countInRegion",

@@ -21,7 +21,7 @@ Every move is checked before the robot moves. If a check fails, the robot does n
 Simulated time only advances while a robot command executes (moves, waits, gripper actions). The conveyor and sensors run on simulated time. The speed slider changes how fast the simulation plays, never the outcome.
 
 ## Conveyors and sensors
-Parts spawn at the start of the belt while `conveyor_run` is true and stop at the end sensor, where `part_present` becomes true. Always wait for `part_present` before picking. Parts arrive one by one; after you pick one, the next moves up to the sensor.
+Parts spawn at the start of the belt while `conveyor_run` is true and stop at the end sensor, where `part_present` becomes true. Always wait for `part_present` before picking. Parts arrive one by one; after you pick one, the next moves up to the sensor. Sensor inputs always describe the present moment: `part_color` gives the color of the waiting part and becomes 'none' once it is picked up, so read the color (or decide with an If block) before you pick the part, never after.
 
 ## Grasping
 Approach from straight above (tool pointing down, `rx: 180`), lower with a linear move so the TCP is around the middle of the part, then close. Picked parts follow the gripper exactly. On release, a part drops straight down onto the highest surface below it. Parts can be stacked; a part tilted more than 30° when released topples over.

@@ -39,6 +39,7 @@ export default function CodeEditor({ lane }: { lane?: string } = {}) {
   const ed = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const deco = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
   const taskId = useApp((s) => s.taskId);
+  const wsEpoch = useApp((s) => s.wsEpoch);
   const highlight = useApp((s) => (lane ? s.highlight.lanes?.[lane] ?? NO_HIGHLIGHT : s.highlight));
   const fault = useApp((s) => s.fault);
   const running = useApp((s) => s.runState !== 'idle');
@@ -73,7 +74,7 @@ export default function CodeEditor({ lane }: { lane?: string } = {}) {
       if (nc !== codeOf(prev.workspaces[prev.taskId], lane) && nc !== undefined && nc !== model.getValue()) model.pushEditOperations([], [{ range: model.getFullModelRange(), text: nc }], () => null);
     });
     return () => { sub.dispose(); unsub(); e.dispose(); model.dispose(); if (pending) clearTimeout(pending); };
-  }, [taskId, lane]);
+  }, [taskId, lane, wsEpoch]);
 
   useEffect(() => { ed.current?.updateOptions({ readOnly: running }); }, [running]);
 

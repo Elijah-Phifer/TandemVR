@@ -1,7 +1,28 @@
 /** The guided interface tour. Each step points at an element marked `data-tour="<target>"`. */
 import type { AgentFeatures, AgentMode, PendantScreen } from '../store';
 
-export interface TourCtx { mode: 'demo' | 'study'; agentMode: AgentMode; features: AgentFeatures; editor: 'blocks' | 'code'; screen: PendantScreen }
+/**
+ * The hands-on part of the tour builds a real pick program on the current cell: home → above the part → down →
+ * grab → back up → home. `build` names the two positions it uses; it is null when the cell has no such pair
+ * (or has several arms), and the tour then only explains the editor.
+ */
+export interface TourBuild { approach: string; grasp: string }
+export interface TourCtx {
+  mode: 'demo' | 'study'; agentMode: AgentMode; features: AgentFeatures; editor: 'blocks' | 'code'; screen: PendantScreen;
+  build?: TourBuild | null;
+  /** The program so far as tokens: `home`, `move:<target>`, `grip:open|close` (from the blocks or the code). */
+  program?: string[];
+  /** A run has been started since this step began. */
+  ran?: boolean;
+}
+
+/** Is `want` a subsequence of the program (other blocks in between are fine)? */
+export function hasSequence(program: string[] | undefined, want: string[]): boolean {
+  let i = 0;
+  for (const t of program ?? []) if (t === want[i]) i++;
+  return i >= want.length;
+}
+const SEQ = (b: TourBuild) => ['home', `move:${b.approach}`, `move:${b.grasp}`, 'grip:close', `move:${b.approach}`, 'home'];
 export interface TourStep {
   id: string;
   target?: string;
@@ -38,13 +59,47 @@ export const TOUR: TourStep[] = [
     waitFor: (c) => c.screen === 'program', waitHint: 'Tap Program to continue',
   },
   {
-    id: 'editor', target: 'pendant-body', place: 'left', screen: 'program', title: 'Build the program',
+    id: 'editor', target: 'pendant-body', place: 'left', screen: 'program', title: 'How a program works',
     clip: (c) => (c.editor === 'blocks' ? 'build-blocks' : 'approach-retreat'),
     body: (c) => c.editor === 'blocks'
-      ? 'Drag blocks from the toolbox and snap them together. They run top to bottom: move above a part, move straight down, close the gripper, move back up.'
-      : 'Write JavaScript with the robot API. Every robot call is awaited and runs in order: move above a part, move straight down, close the gripper, move back up.',
+      ? `Programs run **top to bottom**, starting at the blue **When Run is pressed** block. You drag blocks from the toolbox on the left and snap them underneath it.${c.build ? ' Let’s build one that **picks up the part** on the conveyor.' : ''}`
+      : `Programs run **top to bottom**. Each line is one robot command, and every command starts with \`await\` so it finishes before the next one.${c.build ? ' Let’s write one that **picks up the part** on the conveyor.' : ''}`,
   },
-  { id: 'run', target: 'run-keys', place: 'top', title: 'Run, step, stop', clip: () => 'run-program', body: () => 'These hardware keys run your program. Step runs one command at a time, and the red Stop halts the robot immediately. The running block lights up as it goes.' },
+  {
+    id: 'build-home', target: 'pendant-body', place: 'left', screen: 'program', title: 'Step 1: start from home', when: (c) => !!c.build,
+    body: (c) => c.editor === 'blocks'
+      ? 'Open **Motion** in the toolbox and drag **Go home** under **When Run is pressed**, until it clicks into place. Starting from home makes every run begin the same way.'
+      : 'Type `await robot.home();` on the first line. Starting from home makes every run begin the same way.',
+    waitFor: (c) => hasSequence(c.program, ['home']), waitHint: 'Add Go home to continue',
+  },
+  {
+    id: 'build-approach', target: 'pendant-body', place: 'left', screen: 'program', title: 'Step 2: move above the part', when: (c) => !!c.build,
+    body: (c) => c.editor === 'blocks'
+      ? `From **Motion**, drag a **Move to** block under **Go home** and choose **${c.build!.approach}** in its menu. Leave it on **joint move**: the fastest way to get close.`
+      : `Next line: \`await robot.moveJ('${c.build!.approach}');\` A joint move (moveJ) is the fastest way to get close.`,
+    waitFor: (c) => hasSequence(c.program, SEQ(c.build!).slice(0, 2)), waitHint: 'Add the Move to block to continue',
+  },
+  {
+    id: 'build-grab', target: 'pendant-body', place: 'left', screen: 'program', title: 'Step 3: reach down and grab', when: (c) => !!c.build,
+    body: (c) => c.editor === 'blocks'
+      ? `Add the **Move to … straight line** block and choose **${c.build!.grasp}**, so the gripper comes straight down onto the part. Then, from **Gripper**, add **Close gripper** to grab it.`
+      : `Add \`await robot.moveL('${c.build!.grasp}');\` (a straight line down onto the part), then \`await gripper.close();\` to grab it.`,
+    waitFor: (c) => hasSequence(c.program, SEQ(c.build!).slice(0, 4)), waitHint: 'Add the move down and Close gripper to continue',
+  },
+  {
+    id: 'build-lift', target: 'pendant-body', place: 'left', screen: 'program', title: 'Step 4: lift it and go home', when: (c) => !!c.build,
+    body: (c) => c.editor === 'blocks'
+      ? `Lift straight back up: another **Move to … straight line** to **${c.build!.approach}**. Finish with **Go home**. Your program is: Go home → Move to ${c.build!.approach} → Move to ${c.build!.grasp} → Close gripper → Move to ${c.build!.approach} → Go home.`
+      : `Lift straight back up with \`await robot.moveL('${c.build!.approach}');\` and finish with \`await robot.home();\`.`,
+    waitFor: (c) => hasSequence(c.program, SEQ(c.build!)), waitHint: 'Add the lift and Go home to continue',
+  },
+  {
+    id: 'run', target: 'run-keys', place: 'top', title: 'Run it!', clip: (c) => (c.build ? undefined : 'run-program'),
+    body: (c) => c.build
+      ? 'Press **Run** and watch the robot pick up the part. The block that is running lights up as it goes. **Step** runs one command at a time, and the red **Stop** halts the robot immediately.'
+      : 'These hardware keys run your program. **Step** runs one command at a time, and the red **Stop** halts the robot immediately. The running block lights up as it goes.',
+    waitFor: (c) => !c.build || !!c.ran, waitHint: 'Press Run to continue',
+  },
   {
     id: 'ai', target: 'agent-btn', place: 'bottom', title: 'Your AI partner', when: (c) => c.agentMode !== 'off',
     clip: (c) => (c.agentMode === 'suggest' ? 'ai-suggestion' : undefined),
@@ -59,6 +114,6 @@ export const TOUR: TourStep[] = [
   { id: 'reset', target: 'vp-controls', place: 'top', title: 'Speed and reset', body: () => 'Change the simulation speed here. Reset puts every part back where it started — your positions and program are kept.' },
   {
     id: 'done', title: 'You’re ready!',
-    body: (c) => c.mode === 'study' ? 'That’s the tour. Your first task — and its timer — begins when you press the button below.' : 'Have fun. You can replay this tour any time from Settings on the pendant.',
+    body: (c) => c.mode === 'study' ? 'That’s the tour. Your first task — and its timer — begins when you press the button below.' : 'Everything you did in the tour was practice, so your task starts fresh. Have fun! You can replay this tour any time from Settings on the pendant.',
   },
 ];

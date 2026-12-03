@@ -55,6 +55,7 @@ export async function runHeadless(sim: SimCore, src: ProgramSource, opts: Headle
   const blockIds: Record<string, string | undefined> = {};
   let faults = 0;
   sim.s.faults = [];
+  sim.clearStops();
   const frames: GhostFrame[] = [];
   let lastRec = -Infinity;
   const rec = (force = false) => {
@@ -144,7 +145,7 @@ export async function runHeadless(sim: SimCore, src: ProgramSource, opts: Headle
   const result = failure as { fault: Fault; outcome: RunTrace['outcome'] } | null;
   const outcome: RunTrace['outcome'] = result?.outcome ?? 'completed';
   const predicates = evaluateAll(opts.predicates ?? [], sim.s, {
-    scene: sim.scene, targets: sim.allTargets(), programCompleted: outcome === 'completed', runStartTime: startTime, runFaults: faults, totalLiquid: sim.s.totalLiquid,
+    scene: sim.scene, targets: sim.allTargets(), robotTargets: Object.fromEntries(sim.robotIds.map((r) => [r, sim.allTargets(r)])), programCompleted: outcome === 'completed', runStartTime: startTime, runFaults: faults, totalLiquid: sim.s.totalLiquid,
   });
   rec(true);
   return {

@@ -126,11 +126,11 @@ class SimHost {
   private refreshPredicates(force = false) {
     const st = useApp.getState();
     const preds: PredicateResult[] = evaluateAll(this.task.predicates, this.sim.s, {
-      scene: this.sim.scene, targets: this.sim.allTargets(), programCompleted: st.lastTrace?.outcome === 'completed' && !this.sim.busy(),
+      scene: this.sim.scene, targets: this.sim.allTargets(), robotTargets: Object.fromEntries(this.sim.robotIds.map((r) => [r, this.sim.allTargets(r)])), programCompleted: st.lastTrace?.outcome === 'completed' && !this.sim.busy(),
       runStartTime: 0, runFaults: 0, totalLiquid: this.sim.s.totalLiquid,
     });
     // run-scoped predicates keep the value from the last run
-    const runScoped = new Set(['programCompleted', 'noFaults', 'simTimeBelow']);
+    const runScoped = new Set(['programCompleted', 'noFaults', 'simTimeBelow', 'visitedInOrder']);
     const merged = preds.map((p, i) => (runScoped.has(this.task.predicates[i].type) ? st.lastTrace?.predicates[i] ?? { ...p, pass: false } : p));
     if (force || JSON.stringify(merged) !== JSON.stringify(st.predicates)) st.set({ predicates: merged });
     if (this.task.passOn === 'live' && merged.length && merged.every((p) => p.pass)) this.markPassed('live');

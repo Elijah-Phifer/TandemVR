@@ -1,8 +1,8 @@
 {
-  "id": "tut-first-program", "title": "Your first program", "sceneId": "factory-pick", "armId": "gofa-like", "seed": 2,
+  "id": "tut-first-program", "title": "Your first program", "sceneId": "factory-pick", "armId": "kuka-kr5", "seed": 2,
   "editor": "blocks", "passOn": "run",
   "brief": "Build a program that goes **home**, moves above the fixture plate (`place.approach`), then above the bin (`bin.drop`), and returns home.\n\nPress **Run** when you are ready.",
-  "predicates": [{ "type": "programCompleted" }, { "type": "noFaults" }],
+  "predicates": [{ "type": "visitedInOrder", "targets": ["place.approach", "bin.drop", "@home"], "label": "Moves above the fixture, then above the bin, then home" }, { "type": "programCompleted" }, { "type": "noFaults" }],
   "conveyorOverrides": { "infeed": { "count": 0 } },
   "starter": { "blocks": [{ "type": "robot_home" }] },
   "demo": { "order": 20 },

@@ -1,5 +1,5 @@
 {
-  "id": "sort-colors", "title": "Sort by color", "sceneId": "palletize-sort", "armId": "gofa-like", "seed": 42,
+  "id": "sort-colors", "title": "Sort by color", "sceneId": "palletize-sort", "armId": "kuka-kr5", "seed": 42,
   "editor": "blocks", "passOn": "run",
   "brief": "Six parts arrive in a random color order. Read the color sensor `part_color` when a part is waiting and drop it in the bin with the matching color.",
   "predicates": [{ "type": "sortedByColor", "kind": "part", "map": { "red": "red", "green": "green", "blue": "blue" }, "minCount": 6, "label": "All 6 parts in the right bins" }, { "type": "programCompleted" }, { "type": "noFaults" }],

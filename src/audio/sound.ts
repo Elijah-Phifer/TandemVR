@@ -8,10 +8,10 @@
 import { useApp } from '../store';
 
 const KEY = 'tandem.sound';
-export interface SoundPrefs { sfx: boolean; music: boolean; volume: number }
+export interface SoundPrefs { sfx: boolean; music: boolean; volume: number; /** demo voice guide */ voice: boolean }
 function loadPrefs(): SoundPrefs {
-  try { const p = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (p && typeof p.sfx === 'boolean') return { sfx: p.sfx, music: p.music !== false, volume: typeof p.volume === 'number' ? p.volume : 0.8 }; } catch { /* storage unavailable */ }
-  return { sfx: true, music: true, volume: 0.8 };
+  try { const p = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (p && typeof p.sfx === 'boolean') return { sfx: p.sfx, music: p.music !== false, volume: typeof p.volume === 'number' ? p.volume : 0.8, voice: p.voice !== false }; } catch { /* storage unavailable */ }
+  return { sfx: true, music: true, volume: 0.8, voice: true };
 }
 
 type Listener = (p: SoundPrefs) => void;
@@ -62,6 +62,10 @@ class SoundEngine {
       if (!this.prefs.sfx) this.motion(0, false);
     }
     this.emit();
+  }
+  /** Lower the music while the voice guide speaks. */
+  duck(on: boolean) {
+    if (this.ctx) this.musicBus.gain.setTargetAtTime(on ? 0.22 : 1, this.ctx.currentTime, on ? 0.08 : 0.4);
   }
   private ok() { return !!this.ctx && this.prefs.sfx && this.ctx.state === 'running'; }
 

@@ -229,6 +229,14 @@ export async function previewProposal(p: Proposal, source: 'agent' | 'user') {
   return { playing: true, seconds: Math.round(frames[frames.length - 1].t / speed), outcome: trace.outcome, note: 'The ghost robot is replaying the proposal in the 3D view now.' };
 }
 
+const SNAPSHOT_MAX = 8000;
+/** The user's message plus their current program, marked as context so the model doesn't treat it as their words. */
+export function withProgramSnapshot(text: string, program: unknown): string {
+  let json = JSON.stringify(program);
+  if (json.length > SNAPSHOT_MAX) json = `${json.slice(0, SNAPSHOT_MAX)}… (truncated: call read_program for the full program)`;
+  return `${text}\n\n<current_program note="Added automatically, not typed by the user: their program exactly as it is right now. It is newer than any program you read earlier in this chat.">\n${json}\n</current_program>`;
+}
+
 export async function sendToAgent(text: string) {
   const st = useApp.getState();
   const mode = agentMode();
@@ -251,7 +259,12 @@ export async function sendToAgent(text: string) {
     features: agentFeatures(),
     ...(sim.multi ? { arms: sim.robotIds.map((r) => ({ id: r, label: sim.label(r), targets: Object.keys({ ...sim.allTargets(r), ...laneTargets(ws, r) }) })) } : {}),
   });
-  const tools = makeTools(makeBridge(), mode, agentFeatures(), sim.multi);
+  const bridge = makeBridge();
+  const tools = makeTools(bridge, mode, agentFeatures(), sim.multi);
+  // Every message carries a fresh snapshot of the user's program, so the model never answers from a stale
+  // read_program result in the history (or without looking at all). The chat shows only what the user typed.
+  // Since sys-v4.1 (demo and study alike).
+  const modelText = withProgramSnapshot(text, bridge.readProgram());
   const llm = makeModel(model, { getToken: getIdToken, sessionId: () => useApp.getState().study?.sessionId ?? null });
   let current: string | null = null;
   /** Did this turn put anything in the chat (text, a tool pill, a visual)? */
@@ -288,7 +301,7 @@ export async function sendToAgent(text: string) {
   try {
     const history = histories[taskId] ?? [];
     const useJson = noToolModels.has(model);
-    const run = (json: boolean) => (json ? runJsonProtocolTurn : runAgentTurn)({ model: llm, tools, system, history, userText: text, signal: abort!.signal, cb });
+    const run = (json: boolean) => (json ? runJsonProtocolTurn : runAgentTurn)({ model: llm, tools, system, history, userText: modelText, signal: abort!.signal, cb });
     let result: BaseMessage[];
     try { result = await run(useJson); }
     catch (e) {

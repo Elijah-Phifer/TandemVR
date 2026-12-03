@@ -300,6 +300,12 @@ export function SettingsScreen() {
         </label>
         {mode === 'demo' && (
           <label className="setting">
+            <span><b>Voice guide</b><small>Your AI partner talks you through the tour and each task</small></span>
+            <input type="checkbox" className="switch" checked={snd.voice} onChange={() => setSnd({ voice: !snd.voice })} />
+          </label>
+        )}
+        {mode === 'demo' && (
+          <label className="setting">
             <span><b>Background music</b><small>Calm ambient music on repeat</small></span>
             <input type="checkbox" className="switch" checked={snd.music} onChange={() => setSnd({ music: !snd.music })} />
           </label>

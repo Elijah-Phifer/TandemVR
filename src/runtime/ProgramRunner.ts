@@ -45,6 +45,7 @@ export class ProgramRunner {
     this.entries = []; this.logs = []; this.faults = 0; this.blockIds = {};
     this.startSimTime = sim.simTime;
     sim.s.faults = [];
+    sim.clearStops();
     const sources = laneSources(sim, src);
     const laneIds = sim.robotIds.filter((id) => id in sources);
     this.sched = new Scheduler(sim, laneIds, {
@@ -166,7 +167,7 @@ export class ProgramRunner {
     this.teardown();
     const sim = this.sim();
     const predicates = evaluateAll(this.opts.predicates, sim.s, {
-      scene: sim.scene, targets: sim.allTargets(), programCompleted: outcome === 'completed', runStartTime: this.startSimTime,
+      scene: sim.scene, targets: sim.allTargets(), robotTargets: Object.fromEntries(sim.robotIds.map((r) => [r, sim.allTargets(r)])), programCompleted: outcome === 'completed', runStartTime: this.startSimTime,
       runFaults: this.faults + (fault && outcome !== 'stopped' ? 1 : 0), totalLiquid: sim.s.totalLiquid,
     });
     const trace: RunTrace = {

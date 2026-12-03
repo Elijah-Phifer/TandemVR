@@ -361,6 +361,16 @@ export class SimCore {
     return { status: 'running' };
   }
 
+  /** Remember where a motion ended (for run-scoped goals such as visitedInOrder). */
+  private recordStop(id: string, home: boolean) {
+    const r = this.s.robots[id];
+    const p = this.tcpPose(id);
+    (r.stops ??= []).push({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, z: Math.round(p.z * 10) / 10, ...(home ? { home: true } : {}) });
+    if (r.stops.length > 500) r.stops.shift();
+  }
+  /** Forget recorded stops (called when a run starts). */
+  clearStops() { for (const r of Object.values(this.s.robots)) r.stops = []; }
+
   private substep(h: number): RobotEvent[] {
     const s = this.s;
     s.simTime += h;
@@ -369,7 +379,7 @@ export class SimCore {
       if (!tr || !a) continue;
       const smp = sampleTrajectory(tr, s.simTime - a.startTime);
       s.robots[id].q = smp.q;
-      if (smp.done) { this.trajs[id] = null; a.motion = false; }
+      if (smp.done) { this.trajs[id] = null; a.motion = false; this.recordStop(id, a.cmd.op === 'home'); }
     }
     this.worldStep(h);
     const events: RobotEvent[] = [];

@@ -2,7 +2,7 @@
   "id": "kitchen-pour",
   "title": "Fix the pour",
   "sceneId": "kitchen-lab",
-  "armId": "gofa-like",
+  "armId": "kuka-kr5",
   "seed": 5,
   "editor": "blocks",
   "passOn": "run",

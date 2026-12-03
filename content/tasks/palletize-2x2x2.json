@@ -2,7 +2,7 @@
   "id": "palletize-2x2x2",
   "title": "Fix the palletizer",
   "sceneId": "palletize-sort",
-  "armId": "gofa-like",
+  "armId": "kuka-kr5",
   "seed": 7,
   "editor": "blocks",
   "passOn": "run",

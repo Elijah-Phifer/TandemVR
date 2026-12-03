@@ -24,7 +24,7 @@ Wait in simulated time.
 Closing takes 0.4 s. A part is picked up only if the tool center point (TCP, between the fingertips) is within about 15 mm of the part's vertical axis, sits between the bottom 10% and the top of the part, and the gripper is aligned with the part's up axis (pointing down onto it, within 15°). The part must also be narrower than the gripper stroke (60 mm). `holding()` returns the part id or null. Opening releases the part, which drops straight down onto whatever is below it.
 
 ## io.get(name) / io.set(name, value) / io.waitFor(name, value, timeoutMs?)
-Digital and text signals. Inputs come from sensors, e.g. `part_present` (true when a part waits at the end of the conveyor) and `part_color` ('red' | 'green' | 'blue' | 'none'). Outputs drive equipment, e.g. `conveyor_run`. `waitFor` blocks until the input equals the value. If `timeoutMs` is given and runs out, it faults with TIMEOUT.
+Digital and text signals. Inputs come from sensors, e.g. `part_present` (true when a part waits at the end of the conveyor) and `part_color` ('red' | 'green' | 'blue' | 'none'). Sensors report what is in front of them **right now**: `part_color` is the color of the part waiting at the sensor and turns 'none' the moment the robot lifts it (or shows the next part's color once that arrives). So read it **before** picking: `await io.waitFor('part_present', true); const color = await io.get('part_color');` then pick, then `await robot.moveJ(color + '.drop')`. Outputs drive equipment, e.g. `conveyor_run`. `waitFor` blocks until the input equals the value. If `timeoutMs` is given and runs out, it faults with TIMEOUT.
 
 ## targets.get(name) / targets.list()
 Read target poses (a copy), or list every target name, taught and cell-defined.

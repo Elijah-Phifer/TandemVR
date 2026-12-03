@@ -41,6 +41,29 @@ const multiInput = {
 const args = (a: { program?: string; steps?: unknown[]; programs?: Record<string, string>; lanes?: Record<string, unknown[]> }): ProgramArgs =>
   ({ program: a.program, steps: a.steps as Step[] | undefined, programs: a.programs, lanes: a.lanes as Lanes | undefined });
 
+/**
+ * Repair common argument-shape slips before the zod schema sees them (models often send nested arrays as a JSON
+ * *string*, or wrap them twice). Runs on the tool call itself, so the tool JSON schemas sent to the model stay the
+ * same across study conditions. Returns the args unchanged when there is nothing to fix.
+ */
+export function normalizeToolArgs(name: string, args: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...args };
+  const parse = (v: unknown) => { if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch { return v; } };
+  if ('steps' in out) {
+    let v = parse(out.steps);
+    if (v && typeof v === 'object' && !Array.isArray(v) && Array.isArray((v as { steps?: unknown }).steps)) v = (v as { steps: unknown }).steps;
+    if (Array.isArray(v)) out.steps = v;
+  }
+  for (const k of ['lanes', 'programs'] as const) {
+    if (!(k in out)) continue;
+    let v = parse(out[k]);
+    if (v && typeof v === 'object' && !Array.isArray(v) && k in (v as object)) v = (v as Record<string, unknown>)[k];
+    if (v && typeof v === 'object' && !Array.isArray(v)) out[k] = v;
+  }
+  if (name === 'propose_patch' && (typeof out.explanation !== 'string' || !out.explanation.trim())) out.explanation = 'Updated program.';
+  return out;
+}
+
 export function makeTools(b: AgentBridge, mode: 'qa' | 'suggest', features: AgentFeatures, multi = false): StructuredToolInterface[] {
   const programInput = multi ? multiInput : singleInput;
   const tools: StructuredToolInterface[] = [

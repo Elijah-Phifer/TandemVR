@@ -198,6 +198,8 @@ export interface RobotState {
   holding: null | { id: string; rel: M4 };
   active: null | ActiveCommand;
   targets: Record<string, Target>;
+  /** Where the TCP came to rest after each motion in the current run (mm, this arm's base frame); `home` marks robot.home(). Cleared when a run starts. */
+  stops?: { x: number; y: number; z: number; home?: boolean }[];
 }
 export interface SimState {
   simTime: number;
@@ -229,7 +231,12 @@ export type PredicateDef =
   | { type: 'noFaults'; label?: string }
   | { type: 'simTimeBelow'; sec: number; label?: string }
   | { type: 'programCompleted'; label?: string }
-  | { type: 'targetTaught'; name: string; robot?: string; label?: string }
+  /** `near`: the taught pose must be within `nearXyMm` horizontally of that target and between `nearZMinMm`..`nearZMaxMm` above it. */
+  | { type: 'targetTaught'; name: string; robot?: string; near?: string; nearXyMm?: number; nearZMinMm?: number; nearZMaxMm?: number; label?: string }
+  /** Run-scoped: during the run the arm stopped at each target in this order (other stops in between are fine). `@home` = robot.home(). */
+  | { type: 'visitedInOrder'; targets: string[]; robot?: string; tolMm?: number; label?: string }
+  /** Parts of `kind` in `region` sit in a row with `pitchMm` between neighbours (± `tolMm`). */
+  | { type: 'evenlySpaced'; kind: string; region: string; pitchMm: number; tolMm?: number; count?: number; label?: string }
   | { type: 'holding'; object?: string; robot?: string; label?: string }
   | { type: 'objectOn'; object: string; on: string; tolMm?: number; label?: string }
   | { type: 'handedOver'; object: string; from: string; to: string; label?: string }

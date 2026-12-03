@@ -13,7 +13,7 @@ import { pretty, readFile, saveFile } from './api';
 import { Icon } from '../ui/icons';
 
 type P = Record<string, unknown> & { type: PredicateDef['type'] };
-type Param = { k: string; label: string; kind: 'object' | 'region' | 'kind' | 'color' | 'num' | 'text' | 'target' | 'colormap'; optional?: boolean; step?: number };
+type Param = { k: string; label: string; kind: 'object' | 'region' | 'kind' | 'color' | 'num' | 'text' | 'target' | 'targets' | 'colormap'; optional?: boolean; step?: number };
 const GOALS: Record<PredicateDef['type'], { title: string; params: Param[] }> = {
   objectInRegion: { title: 'A part ends up in a zone', params: [{ k: 'object', label: 'Part', kind: 'object' }, { k: 'region', label: 'Zone', kind: 'region' }, { k: 'tolMm', label: 'Tolerance (mm)', kind: 'num', optional: true }] },
   countInRegion: { title: 'A number of parts in a zone', params: [{ k: 'count', label: 'How many', kind: 'num' }, { k: 'kind', label: 'Kind', kind: 'kind' }, { k: 'region', label: 'Zone', kind: 'region' }, { k: 'color', label: 'Only this color', kind: 'color', optional: true }] },
@@ -25,7 +25,9 @@ const GOALS: Record<PredicateDef['type'], { title: string; params: Param[] }> = 
   noFaults: { title: 'No protective stops in the run', params: [] },
   simTimeBelow: { title: 'Finishes within a cycle time', params: [{ k: 'sec', label: 'Seconds', kind: 'num' }] },
   programCompleted: { title: 'The program runs to the end', params: [] },
-  targetTaught: { title: 'A position is taught by hand', params: [{ k: 'name', label: 'Position name', kind: 'text' }] },
+  targetTaught: { title: 'A position is taught by hand', params: [{ k: 'name', label: 'Position name', kind: 'text' }, { k: 'near', label: 'Near this position', kind: 'target', optional: true }, { k: 'nearXyMm', label: 'Max. sideways (mm)', kind: 'num', optional: true }, { k: 'nearZMinMm', label: 'Min. above (mm)', kind: 'num', optional: true }, { k: 'nearZMaxMm', label: 'Max. above (mm)', kind: 'num', optional: true }] },
+  visitedInOrder: { title: 'The run visits positions in order', params: [{ k: 'targets', label: 'Positions, in order (@home = Go home)', kind: 'targets' }, { k: 'robot', label: 'Arm id (multi-arm)', kind: 'text', optional: true }, { k: 'tolMm', label: 'Tolerance (mm)', kind: 'num', optional: true }] },
+  evenlySpaced: { title: 'Parts in a zone are evenly spaced', params: [{ k: 'kind', label: 'Kind', kind: 'kind' }, { k: 'region', label: 'Zone', kind: 'region' }, { k: 'pitchMm', label: 'Spacing (mm)', kind: 'num' }, { k: 'tolMm', label: 'Tolerance (mm)', kind: 'num', optional: true }, { k: 'count', label: 'At least (parts)', kind: 'num', optional: true }] },
   holding: { title: 'The gripper holds a part', params: [{ k: 'object', label: 'Part (any if empty)', kind: 'object', optional: true }, { k: 'robot', label: 'Arm id (multi-arm, any if empty)', kind: 'text', optional: true }] },
   objectOn: { title: 'A part sits on another part', params: [{ k: 'object', label: 'Part', kind: 'object' }, { k: 'on', label: 'On top of', kind: 'object' }, { k: 'tolMm', label: 'Tolerance (mm)', kind: 'num', optional: true }] },
   handedOver: { title: 'A part is handed from one arm to another', params: [{ k: 'object', label: 'Part', kind: 'object' }, { k: 'from', label: 'From arm id', kind: 'text' }, { k: 'to', label: 'To arm id', kind: 'text' }] },
@@ -55,7 +57,7 @@ function StarterSteps({ value, env, onChange }: { value: Step[] | undefined; env
 
 export function newTask(id: string): TaskDef {
   const sceneId = Object.keys(SCENES)[0];
-  return { id, title: 'My task', brief: 'Describe what the robot should do.\n\n- Use bullet points for steps\n- Mention the named positions the user can use', sceneId, armId: 'gofa-like', seed: 1, editor: 'blocks', passOn: 'run', predicates: [], hints: [] } as TaskDef;
+  return { id, title: 'My task', brief: 'Describe what the robot should do.\n\n- Use bullet points for steps\n- Mention the named positions the user can use', sceneId, armId: 'kuka-kr5', seed: 1, editor: 'blocks', passOn: 'run', predicates: [], hints: [] } as TaskDef;
 }
 
 export function TaskEditor({ sourceId, onSaved }: { sourceId: string | null; onSaved(id: string): void }) {
@@ -123,6 +125,7 @@ export function TaskEditor({ sourceId, onSaved }: { sourceId: string | null; onS
     const opts = p.kind === 'object' ? objects : p.kind === 'region' ? regions : p.kind === 'kind' ? kinds : p.kind === 'color' ? COLORS : posNames;
     if (p.kind === 'num') return <Num step={p.step} value={v as number | undefined} onChange={set} />;
     if (p.kind === 'text') return <Text value={v as string} onChange={set} placeholder="P1" />;
+    if (p.kind === 'targets') return <Text mono value={((v as string[] | undefined) ?? []).join(', ')} onChange={(t) => set(t.split(',').map((x) => x.trim()).filter(Boolean))} placeholder="place.approach, bin.drop, @home" />;
     if (p.kind === 'colormap') {
       const map = (v as Record<string, string>) ?? {};
       return <span className="stack-s">{COLORS.map((c) => <span key={c} className="row"><span className={`swatch c-${c}`} />{c}<Select value={map[c]} allowEmpty="—" onChange={(z) => { const m = { ...map }; if (z) m[c] = z; else delete m[c]; set(m); }} options={regions} /></span>)}</span>;
@@ -254,6 +257,7 @@ function defaultGoal(type: PredicateDef['type'], objects: string[], regions: str
     upright: { type: 'upright', object: o }, fillAtLeast: { type: 'fillAtLeast', object: o, frac: 0.6 }, spilledAtMost: { type: 'spilledAtMost', frac: 0.1 },
     noFaults: { type: 'noFaults' }, simTimeBelow: { type: 'simTimeBelow', sec: 60 }, programCompleted: { type: 'programCompleted' },
     targetTaught: { type: 'targetTaught', name: 'P1' }, holding: { type: 'holding' },
+    visitedInOrder: { type: 'visitedInOrder', targets: ['@home'] }, evenlySpaced: { type: 'evenlySpaced', kind: k, region: r, pitchMm: 50 },
     objectOn: { type: 'objectOn', object: o, on: objects[1] ?? o }, handedOver: { type: 'handedOver', object: o, from: 'A', to: 'B' }, noArmCollisions: { type: 'noArmCollisions' },
   };
   return m[type];

@@ -5,6 +5,7 @@ import './ui/theme.css';
 // No StrictMode: effects here own imperative resources (WebGL, Blockly, workers) and one-shot study redemption.
 import { initSound, sound } from './audio/sound';
 import { initMusic } from './audio/music';
+import { initVoice, voiceState } from './voice/voice';
 import { useApp } from './store';
 import { initPlanTracking } from './agent/plans';
 import { host } from './simHost';
@@ -23,6 +24,7 @@ function boot() {
   useApp.getState().set({ route: editor ? 'landing' : route }); // 'landing' keeps music off in the editor unless toggled
 
   initSound();
+  initVoice();
   initPlanTracking(host, () => programText());
   const syncMusic = initMusic(() => {
     const s = useApp.getState();
@@ -52,7 +54,7 @@ else boot();
 if (import.meta.env.DEV || import.meta.env.VITE_E2E === 'true') {
   void Promise.all([import('./store'), import('./simHost'), import('./editor/program'), import('./blocks/steps'), import('./study/logger'), import('./audio/sound'), import('./audio/music'), import('./tour/Tour'), import('./view/ghost')]).then(([store, sh, prog, steps, logger, snd, mus, tour, ghost]) => {
     const w = window as unknown as Record<string, unknown>;
-    w.__tandem = { useApp: store.useApp, host: sh.host, programSource: prog.programSource, updateWorkspace: store.updateWorkspace, flushLogs: logger.flush, sound: snd.sound, music: mus.music, endTour: tour.endTour, playGhost: ghost.playGhost };
+    w.__tandem = { useApp: store.useApp, host: sh.host, programSource: prog.programSource, updateWorkspace: store.updateWorkspace, flushLogs: logger.flush, sound: snd.sound, music: mus.music, endTour: tour.endTour, playGhost: ghost.playGhost, voice: voiceState };
     w.__tandemSetSteps = (s: Parameters<typeof steps.stepsToWorkspaceJson>[0]) => store.updateWorkspace({ blocks: { ...steps.stepsToWorkspaceJson(s), __external: true } });
     // multi-arm: one step list per robot id, loaded into the block lanes
     w.__tandemSetLanes = (l: Parameters<typeof steps.lanesToWorkspaceJson>[0]) => {

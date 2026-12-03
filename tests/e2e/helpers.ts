@@ -50,13 +50,25 @@ export async function finishTour(page: Page, { expectRequired = false } = {}) {
   const card = page.locator('.tour-card');
   await expect(card).toBeVisible();
   if (expectRequired) await expect(card.getByRole('button', { name: 'Skip tour' })).toHaveCount(0);
-  for (let i = 0; i < 30 && (await card.count()); i++) {
+  for (let i = 0; i < 60 && (await card.count()); i++) {
     const next = card.locator('.tour-foot .btn.aqua');
     if (await next.isDisabled()) {
-      // click the step's own target (the spotlight can lag a step behind when rendering is slow)
       const target = await page.locator('.tour-spot').getAttribute('data-target');
-      await page.locator(`[data-tour="${target}"]`).click();
-    } else await next.click();
+      if (target === 'pendant-body') {
+        // a "build the program" step: put the whole pick program in (blocks), which satisfies every build step
+        await page.evaluate(() => (window as unknown as { __tandemSetSteps(s: unknown[]): void }).__tandemSetSteps([
+          { home: true }, { move: 'pick.approach' }, { move: 'pick', mode: 'linear' }, { gripper: 'close' }, { move: 'pick.approach', mode: 'linear' }, { home: true },
+        ]));
+      } else if (target === 'run-keys') {
+        await page.getByRole('toolbar', { name: 'Run controls' }).getByRole('button', { name: /Run/ }).click();
+        await page.waitForTimeout(400);
+        const stop = page.getByRole('button', { name: 'Stop' });
+        if (await stop.isVisible()) await stop.click();
+      } else {
+        // click the step's own target (the spotlight can lag a step behind when rendering is slow)
+        await page.locator(`[data-tour="${target}"]`).click();
+      }
+    } else await next.click({ timeout: 3000 }).catch(() => { /* the step changed (or began waiting) before the click: look again */ });
     await page.waitForTimeout(250);
   }
   await expect(card).toHaveCount(0);

@@ -7,6 +7,7 @@ import { ToolNode, toolsCondition } from '@langchain/langgraph/prebuilt';
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage, AIMessageChunk } from '@langchain/core/messages';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import type { ChatOpenAI } from '@langchain/openai';
+import { normalizeToolArgs } from './tools';
 
 export const MAX_TOOL_CALLS = 8;
 export interface TurnCallbacks {
@@ -39,6 +40,7 @@ export async function runAgentTurn(opts: {
     const msgs = [new SystemMessage(system + (capped ? '\n\nYou have used the maximum number of tool calls for this turn. Answer now with what you know.' : '')), ...trimHistory(state.messages)];
     t0 = performance.now();
     const res = await (capped ? model : withTools).invoke(msgs, { signal: opts.signal });
+    for (const tc of (res as AIMessage).tool_calls ?? []) tc.args = normalizeToolArgs(tc.name, tc.args);
     cb.onModelMessage(res as AIMessage, performance.now() - t0);
     return { messages: [res] };
   };

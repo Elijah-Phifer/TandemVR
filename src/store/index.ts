@@ -93,6 +93,8 @@ interface AppState {
   plans: Record<string, Plan>;
   tour: TourState | null;
   tourDone: boolean;
+  /** Bumped when a task's workspace is replaced wholesale (e.g. after the tour): the editors reload from the store. */
+  wsEpoch: number;
   agentBusy: boolean;
   demoModel: string;
   toasts: { id: number; text: string; tone?: 'info' | 'good' | 'bad' }[];
@@ -106,7 +108,7 @@ export const useApp = create<AppState>((set) => ({
   workspaces: {}, runState: 'idle', speed: 1, highlight: {}, laneStates: {}, arm: 'A', console: [], lastTrace: null, fault: null,
   predicates: [], passed: {}, showSuccess: false,
   jog: { mode: 'axes13', frame: 'base', step: 1 }, pendantScreen: 'home', agentOpen: false, handGuide: false, handGuideMode: 'translate', handGuideBlocked: false, showFrames: true,
-  chats: {}, plans: {}, tour: null, tourDone: false, agentBusy: false, demoModel: DEFAULT_DEMO_MODEL, toasts: [], taskStartedAt: Date.now(), timeLeftSec: null,
+  chats: {}, plans: {}, tour: null, tourDone: false, wsEpoch: 0, agentBusy: false, demoModel: DEFAULT_DEMO_MODEL, toasts: [], taskStartedAt: Date.now(), timeLeftSec: null,
   set: (p) => set(typeof p === 'function' ? p : () => p),
 }));
 
