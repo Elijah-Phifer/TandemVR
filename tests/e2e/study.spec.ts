@@ -12,7 +12,7 @@ const POUR_FIXED = (() => {
 })();
 
 test('study happy path: teach → fault → AI fix → pour → resume → finish, fully logged', async ({ page }) => {
-  test.setTimeout(240_000); // longest flow: three tasks, several sim runs and a reload
+  test.setTimeout(480_000); // longest flow: the tour, three tasks, several sim runs and a reload (CI renders in software)
   await clearStorage(page);
   await resetMock();
   await page.route('https://example.org/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Survey</h1>' }));

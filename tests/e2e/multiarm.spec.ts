@@ -43,7 +43,7 @@ function syncRows(page: Page) {
 }
 
 test('two-lane blocks: Together blocks twin and line up, both lanes run, an arm waits, the task passes', async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(300_000); // a live run plus a graded run; CI renders in software
   await clearStorage(page);
   await page.goto('/?demo=duo-tutorial');
   await pendant(page, 'Program');
@@ -161,7 +161,7 @@ test('AI partner proposes a two-lane handover, previews both ghost arms, and it 
 });
 
 test('study session on a multi-arm task logs the arm on events', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000); // includes the guided tour
   await clearStorage(page);
   await page.goto('/?code=TEST-OFF-1-DUO-PILOT');
   await expect(page.getByText('Study · TEST-OFF-1-DUO-PILOT')).toBeVisible();

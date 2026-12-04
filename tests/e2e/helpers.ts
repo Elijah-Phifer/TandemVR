@@ -22,7 +22,7 @@ export async function runAndWait(page: Page, speed = 10) {
 export async function gradeAndWait(page: Page, speed = 10) {
   await app(page, `T.host.setSpeed(${speed}); return null;`);
   await page.getByRole('button', { name: 'Grade', exact: true }).click();
-  await expect.poll(() => app<boolean>(page, `const s = T.useApp.getState(); return !s.grading && s.runState === 'idle' && !!s.grades[s.taskId];`), { timeout: 90_000 }).toBe(true);
+  await expect.poll(() => app<boolean>(page, `const s = T.useApp.getState(); return !s.grading && s.runState === 'idle' && !!s.grades[s.taskId];`), { timeout: 150_000 }).toBe(true);
 }
 export async function clearStorage(page: Page) {
   await page.goto('/?demo');

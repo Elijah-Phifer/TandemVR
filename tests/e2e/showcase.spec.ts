@@ -18,6 +18,7 @@ test('landing page: showcase sections, launches the demo and a chosen level', as
 });
 
 test('demo tour: optional, can be skipped, replayable from Settings', async ({ page }) => {
+  test.setTimeout(240_000); // walks the whole tour, with two grades and a run
   await clearStorage(page);
   await page.goto('/?demo&tour');
   await expect(page.locator('.tour-card')).toContainText('Welcome to Tandem');
