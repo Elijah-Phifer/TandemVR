@@ -15,6 +15,8 @@ import { checkAudio, addAudio } from './quota.js';
 export const MAX_AUDIO_BYTES = 2 * 1024 * 1024; // ~60 s of Opus
 const MAX_TTS_CHARS = 600;
 const AUDIO_TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/mpeg'];
+/** File extensions the upstream API recognizes (it rejects e.g. `.mpeg` for MP3). */
+const EXT: Record<string, string> = { 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/mpeg': 'mp3' };
 /** Rough duration estimates, so quotas apply before the upstream call: ~32 kbit/s speech, ~15 spoken chars per second. */
 export const estimateSttSeconds = (bytes: number) => Math.max(1, Math.ceil(bytes / 4000));
 export const estimateTtsSeconds = (chars: number) => Math.max(1, Math.ceil(chars / 15));
@@ -67,7 +69,7 @@ export async function handleAudio(req: Request, res: Response, apiKey: string, d
   if (kind === 'transcriptions') {
     const form = new FormData();
     form.append('model', voice.sttModel);
-    form.append('file', new Blob([new Uint8Array(raw)], { type }), `speech.${type.split('/')[1]}`);
+    form.append('file', new Blob([new Uint8Array(raw)], { type }), `speech.${EXT[type] ?? 'webm'}`);
     upstream = await fetch(audioUpstream('transcriptions'), { method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form });
   } else {
     const v = (req.body as { voice?: unknown }).voice;
