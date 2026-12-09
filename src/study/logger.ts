@@ -4,6 +4,7 @@
  */
 import { get, set } from 'idb-keyval';
 import type { LogEvent, LogEventType } from './events';
+import { eventExtras } from '../xr/hooks'; // TandemVR
 
 export interface LogSink { writeBatch(events: LogEvent[]): Promise<void> }
 
@@ -45,7 +46,7 @@ function scrub(v: unknown): unknown {
 
 export function logEvent(type: LogEventType, data: Record<string, unknown> = {}) {
   if (!enabled) return;
-  const ev: LogEvent = { seq: ++seq, t: Date.now(), sessionId, type, ...context(), data: scrub(data) as Record<string, unknown> };
+  const ev: LogEvent = { seq: ++seq, t: Date.now(), sessionId, type, ...context(), ...eventExtras(type), data: scrub(data) as Record<string, unknown> }; // TandemVR: extras are {} on desktop
   buffer.push(ev);
   void persist();
   if (buffer.length >= 50) void flush();

@@ -14,8 +14,9 @@ export const KEY_FILE = `${KEY_DIR}/service-account.json`;
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
 export const newCode = () => Array.from({ length: 8 }, (_, i) => (i === 4 ? '-' : '') + ALPHA[randomInt(ALPHA.length)]).join('');
 
-type Exp = { id: string; version: string; conditions: Record<string, { agent: { mode: string; model?: string } }> };
-export interface CodeRow { code: string; link: string; condition: string; orderIndex: number; model: string | null; agentMode: string; status?: 'unused' | 'started' | 'inactive'; firstUsedAt?: string | null }
+type Exp = { id: string; version: string; pairs?: boolean; conditions: Record<string, { agent: { mode: string; model?: string }; platform?: string; voice?: boolean; multiUser?: unknown }> };
+/** TandemVR: `pairId` links the two codes of a pair (multi-user conditions); `voice: false` turns the voice endpoints off for the code. */
+export interface CodeRow { code: string; link: string; condition: string; orderIndex: number; model: string | null; agentMode: string; status?: 'unused' | 'started' | 'inactive'; firstUsedAt?: string | null; pairId?: string; voice?: boolean }
 
 export interface ServiceKey { project_id: string; client_email: string; private_key: string }
 /** Parse and sanity-check a service-account JSON. Throws a readable error. */
@@ -55,11 +56,16 @@ export const linkFor = (siteUrl: string, code: string) => (siteUrl ? `${siteUrl.
 export function planCodes(exp: Exp, per: number, siteUrl: string, nextIndex: Record<string, number> = {}, taken: Set<string> = new Set()): CodeRow[] {
   const rows: CodeRow[] = [];
   for (const [condition, c] of Object.entries(exp.conditions)) {
+    // TandemVR: multi-user conditions in a `pairs` experiment get `per` pairs: CODE-A and CODE-B share a pairId and orderIndex
+    const paired = !!exp.pairs && !!c.multiUser;
+    const extra = c.platform === 'vr' && c.voice === false ? { voice: false } : {};
     for (let i = 0; i < per; i++) {
       let code = newCode();
-      while (taken.has(code)) code = newCode();
-      taken.add(code);
-      rows.push({ code, link: linkFor(siteUrl, code), condition, orderIndex: (nextIndex[condition] ?? 0) + i, model: c.agent.model ?? null, agentMode: c.agent.mode });
+      while (taken.has(code) || (paired && (taken.has(`${code}-A`) || taken.has(`${code}-B`)))) code = newCode();
+      const orderIndex = (nextIndex[condition] ?? 0) + i;
+      const base = { condition, orderIndex, model: c.agent.model ?? null, agentMode: c.agent.mode, ...extra };
+      if (paired) for (const s of ['A', 'B']) { taken.add(`${code}-${s}`); rows.push({ code: `${code}-${s}`, link: linkFor(siteUrl, `${code}-${s}`), ...base, pairId: `pair-${code}` }); }
+      else { taken.add(code); rows.push({ code, link: linkFor(siteUrl, code), ...base }); }
     }
   }
   return rows;
@@ -68,8 +74,9 @@ export function planCodes(exp: Exp, per: number, siteUrl: string, nextIndex: Rec
 const cell = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export function toCsv(rows: CodeRow[]): string {
   const withStatus = rows.some((r) => r.status);
-  const head = ['code', 'link', 'condition', 'orderIndex', 'model', 'agentMode', ...(withStatus ? ['status', 'firstUsedAt'] : [])];
-  return [head.join(','), ...rows.map((r) => [r.code, r.link, r.condition, r.orderIndex, r.model ?? '', r.agentMode, ...(withStatus ? [r.status, r.firstUsedAt ?? ''] : [])].map(cell).join(','))].join('\n') + '\n';
+  const withPairs = rows.some((r) => r.pairId); // TandemVR
+  const head = ['code', 'link', 'condition', 'orderIndex', 'model', 'agentMode', ...(withPairs ? ['pairId'] : []), ...(withStatus ? ['status', 'firstUsedAt'] : [])];
+  return [head.join(','), ...rows.map((r) => [r.code, r.link, r.condition, r.orderIndex, r.model ?? '', r.agentMode, ...(withPairs ? [r.pairId ?? ''] : []), ...(withStatus ? [r.status, r.firstUsedAt ?? ''] : [])].map(cell).join(','))].join('\n') + '\n';
 }
 
 /** Every code already issued for an experiment, oldest order first. */
@@ -78,7 +85,7 @@ export async function listCodes(db: Firestore, expId: string, siteUrl: string): 
   const ts = (v: unknown) => (v && typeof (v as { toDate?: () => Date }).toDate === 'function' ? (v as { toDate: () => Date }).toDate().toISOString() : null);
   return snap.docs.map((d) => {
     const x = d.data();
-    return { code: d.id, link: linkFor(siteUrl, d.id), condition: x.condition, orderIndex: x.orderIndex ?? 0, model: x.model ?? null, agentMode: x.agentMode ?? '', status: x.active === false ? 'inactive' as const : x.boundUid ? 'started' as const : 'unused' as const, firstUsedAt: ts(x.firstUsedAt) };
+    return { code: d.id, link: linkFor(siteUrl, d.id), condition: x.condition, orderIndex: x.orderIndex ?? 0, model: x.model ?? null, agentMode: x.agentMode ?? '', ...(x.pairId ? { pairId: x.pairId as string } : {}), status: x.active === false ? 'inactive' as const : x.boundUid ? 'started' as const : 'unused' as const, firstUsedAt: ts(x.firstUsedAt) };
   }).sort((a, b) => a.condition.localeCompare(b.condition) || a.orderIndex - b.orderIndex);
 }
 
@@ -88,11 +95,12 @@ export async function generateCodes(db: Firestore, exp: Exp, per: number, siteUr
   const existing = await listCodes(db, exp.id, siteUrl);
   const next: Record<string, number> = {};
   for (const r of existing) next[r.condition] = Math.max(next[r.condition] ?? 0, r.orderIndex + 1);
-  const rows = planCodes(exp, per, siteUrl, next, new Set(existing.map((r) => r.code)));
+  const taken = new Set(existing.map((r) => r.code));
+  const rows = planCodes(exp, per, siteUrl, next, taken);
   const { FieldValue } = await import('firebase-admin/firestore');
   for (let i = 0; i < rows.length; i += 400) { // Firestore allows 500 writes per batch
     const batch = db.batch();
-    for (const r of rows.slice(i, i + 400)) batch.create(db.doc(`codes/${r.code}`), { experimentId: exp.id, experimentVersion: exp.version, condition: r.condition, orderIndex: r.orderIndex, model: r.model, agentMode: r.agentMode, active: true, createdAt: FieldValue.serverTimestamp() });
+    for (const r of rows.slice(i, i + 400)) batch.create(db.doc(`codes/${r.code}`), { experimentId: exp.id, experimentVersion: exp.version, condition: r.condition, orderIndex: r.orderIndex, model: r.model, agentMode: r.agentMode, ...(r.pairId ? { pairId: r.pairId } : {}), ...(r.voice === false ? { voice: false } : {}), active: true, createdAt: FieldValue.serverTimestamp() });
     await batch.commit();
   }
   return rows;

@@ -29,6 +29,13 @@ service cloud.firestore {
       }
     }
 
+    // TandemVR: pair-session metadata, written by redeemCode. A member may read its own pair doc (to see that the
+    // partner has joined); nobody writes it from the client. The live channel itself is in RTDB (database.rules.json).
+    match /vrSessions/{pairId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.uids;
+      allow write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

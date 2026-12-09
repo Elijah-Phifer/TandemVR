@@ -1,3 +1,13 @@
+# TandemVR
+
+**Tandem in virtual reality.** TandemVR is a fork of [Tandem](https://github.com/riseatlsu/Tandem) that adds a WebXR `immersive-vr` mode for Meta Quest 3 and 3S: stand next to the robot cell, teach positions by grabbing the tool, build block programs on floating panels, talk to the AI partner (push-to-talk, spoken replies, a 3D character), and share one robot with a second person. Everything below about Tandem still applies; the desktop app is unchanged and remains the fallback without a headset. The VR design is in [`SPEC-VR.md`](SPEC-VR.md).
+
+- **Try it:** open the site in the Quest browser and press **Enter VR** (or add `?vr` to the link). Study links for VR conditions show the Enter VR card after the code is redeemed. Test codes without Firebase: `TEST-VR-SUGGEST-1`, `TEST-VR-QA-1`, `TEST-VR-OFF-1`, and pair codes `TEST-VRPAIR-SHARED-1-A` / `-B` (or `DN` for driver/navigator).
+- **Pairs:** in the wrist menu, open *Pair session* and choose *Create a session* to get a room code; the partner chooses *Join with a room code* and types it. Pair sessions use the Firebase Realtime Database when `VITE_FIREBASE_DATABASE_URL` is set, otherwise two tabs of the same browser.
+- **Develop without a headset:** `?demo&iwer` (dev and E2E builds) installs an emulated Quest 3 ([IWER](https://github.com/meta-quest/immersive-web-emulator)); `npx playwright test tests/e2e/xr` drives it.
+
+---
+
 # Tandem
 
 **Program cobots, together.** Tandem is a browser-based simulator for programming collaborative robot arms, with an AI programming partner built in. It's also a research instrument: study mode records how people program, with and without AI help.

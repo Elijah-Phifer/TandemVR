@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "tsc -p .",
-    "test": "npm run build && node ensure-secret.mjs && firebase emulators:exec --project demo-tandem --only auth,firestore,functions \"vitest run\"",
+    "test": "npm run build && node ensure-secret.mjs && firebase emulators:exec --project demo-tandem --only auth,firestore,functions,database \"vitest run\"",
     "test:unit": "vitest run"
   },
   "dependencies": {

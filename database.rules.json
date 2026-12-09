@@ -1,0 +1,48 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "vrSessions": {
+      "$code": {
+        "slots": {
+          "$slot": {
+            ".validate": "($slot === 'host' || $slot === 'guest') && newData.isString()",
+            ".read": "auth != null",
+            ".write": "auth != null && (!data.exists() || data.val() === auth.uid) && (!newData.exists() || newData.val() === auth.uid)"
+          }
+        },
+        "meta": {
+          ".read": "auth != null && (data.parent().child('slots/host').val() === auth.uid || data.parent().child('slots/guest').val() === auth.uid)",
+          ".write": "auth != null && (data.parent().child('slots/host').val() === auth.uid || data.parent().child('slots/guest').val() === auth.uid)"
+        },
+        "intents": {
+          ".read": "auth != null && root.child('vrSessions').child($code).child('slots/host').val() === auth.uid",
+          "$id": {
+            ".write": "auth != null && (root.child('vrSessions').child($code).child('slots/guest').val() === auth.uid || root.child('vrSessions').child($code).child('slots/host').val() === auth.uid)",
+            ".validate": "!newData.exists() || (newData.hasChildren(['from', 'intent', 'input', 't']) && newData.child('intent').isString() && newData.child('intent').val().length < 200000)"
+          }
+        },
+        "state": {
+          ".read": "auth != null && (root.child('vrSessions').child($code).child('slots/host').val() === auth.uid || root.child('vrSessions').child($code).child('slots/guest').val() === auth.uid)",
+          "$k": {
+            ".write": "auth != null && root.child('vrSessions').child($code).child('slots/host').val() === auth.uid",
+            ".validate": "newData.isString() && newData.val().length < 400000"
+          }
+        },
+        "events": {
+          ".read": "auth != null && (root.child('vrSessions').child($code).child('slots/host').val() === auth.uid || root.child('vrSessions').child($code).child('slots/guest').val() === auth.uid)",
+          "$id": {
+            ".write": "auth != null && root.child('vrSessions').child($code).child('slots/host').val() === auth.uid"
+          }
+        },
+        "presence": {
+          ".read": "auth != null && (root.child('vrSessions').child($code).child('slots/host').val() === auth.uid || root.child('vrSessions').child($code).child('slots/guest').val() === auth.uid)",
+          "$who": {
+            ".write": "auth != null && (root.child('vrSessions').child($code).child('slots/host').val() === auth.uid || root.child('vrSessions').child($code).child('slots/guest').val() === auth.uid)",
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length < 4000)"
+          }
+        }
+      }
+    }
+  }
+}

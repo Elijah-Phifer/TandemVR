@@ -19,6 +19,7 @@ import { PROMPT_VERSION, systemPrompt } from './prompts/system.v4';
 import { getIdToken } from '../firebase';
 import { logEvent } from '../study/logger';
 import { CONFIG } from '../config';
+import { vrPromptAddendum } from '../xr/hooks'; // TandemVR
 import type { RunTrace } from '../runtime/protocol';
 
 const histories: Record<string, BaseMessage[]> = {};
@@ -261,12 +262,12 @@ export async function sendToAgent(text: string) {
   abort = new AbortController();
   const ws = currentWorkspace();
   const sim = host.sim;
-  const system = systemPrompt({
+  const system = vrPromptAddendum(systemPrompt({ // TandemVR: adds the VR section only on the VR platform
     taskTitle: host.task.title, taskBrief: host.task.brief, armName: ARMS[host.armId()].name, editor: ws.editor, mode,
     targets: Object.keys(sim.allTargets()), inputs: sim.scene.io.inputs.map((i) => i.name), outputs: sim.scene.io.outputs.map((o) => o.name),
     features: agentFeatures(),
     ...(sim.multi ? { arms: sim.robotIds.map((r) => ({ id: r, label: sim.label(r), targets: Object.keys({ ...sim.allTargets(r), ...laneTargets(ws, r) }) })) } : {}),
-  });
+  }));
   const bridge = makeBridge();
   const tools = makeTools(bridge, mode, agentFeatures(), sim.multi);
   // Every message carries a fresh snapshot of the user's program, so the model never answers from a stale

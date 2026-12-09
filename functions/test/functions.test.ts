@@ -133,3 +133,87 @@ describe('redeemCode + security rules', () => {
     expect((await batch(a.token, r.sessionId)).status).toBe(403);
   });
 });
+
+// TandemVR voice endpoints (SPEC-VR §9.2)
+const stt = (token: string | null, bytes = 8000, type = 'audio/webm') => fetch(`${FN}/llmProxy/v1/audio/transcriptions`, {
+  method: 'POST', headers: { 'Content-Type': type, Origin: 'http://localhost:5173', ...(token ? { 'X-Firebase-Token': token } : {}) }, body: new Uint8Array(bytes),
+});
+const tts = (token: string | null, input: string) => fetch(`${FN}/llmProxy/v1/audio/speech`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:5173', ...(token ? { 'X-Firebase-Token': token } : {}) }, body: JSON.stringify({ input, model: 'client-picked-model' }),
+});
+describe('llmProxy audio', () => {
+  it('requires a token', async () => {
+    expect((await stt(null)).status).toBe(401);
+    expect((await tts(null, 'hi')).status).toBe(401);
+  });
+  it('transcribes with the server-chosen model', async () => {
+    const { token } = await anonToken();
+    const r = await stt(token);
+    expect(r.status).toBe(200);
+    expect((await r.json() as { text: string }).text).toBe('How do I teach a position?');
+    const seen = await (await fetch(`${MOCK}/__requests`)).json() as { audio?: string; model?: string }[];
+    expect(seen.find((x) => x.audio === 'transcriptions')?.model).toBe('gpt-4o-mini-transcribe');
+  });
+  it('rejects unknown audio types and oversized uploads', async () => {
+    const { token } = await anonToken();
+    expect((await stt(token, 100, 'text/plain')).status).toBe(415);
+    expect((await stt(token, 3 * 1024 * 1024)).status).toBe(413);
+  });
+  it('speaks with the server-chosen model, ignoring the client model', async () => {
+    const { token } = await anonToken();
+    const r = await tts(token, 'Hello there.');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toContain('audio');
+    const seen = await (await fetch(`${MOCK}/__requests`)).json() as { audio?: string; model?: string }[];
+    expect(seen.find((x) => x.audio === 'speech')?.model).toBe('gpt-4o-mini-tts');
+  });
+  it('enforces audio-second quotas and the voice kill switch', async () => {
+    const { token } = await anonToken();
+    await db.doc('config/llm').set({ limits: { demo: { requests: 50, tokens: 1e9, audioSeconds: 3 }, study: { requests: 50, tokens: 1e9 } } }, { merge: true });
+    expect((await stt(token, 8000)).status).toBe(200); // ~2 s
+    expect((await stt(token, 8000)).status).toBe(429);
+    await db.doc('config/llm').set({ voice: { enabled: false } }, { merge: true });
+    expect((await tts(token, 'hi')).status).toBe(503);
+  });
+  it('refuses voice to study participants whose agent is off', async () => {
+    const { token } = await anonToken();
+    await redeem(token, 'TEST-OFF1');
+    expect((await stt(token)).status).toBe(403);
+  });
+});
+
+// TandemVR pair sessions: Firestore vrSessions + RTDB rules (SPEC-VR §10.2, §10.4)
+const RTDB = (path: string, token: string) => `http://127.0.0.1:9000/${path}.json?ns=${PROJECT}-default-rtdb&auth=${token}`;
+const put = (path: string, token: string, v: unknown) => fetch(RTDB(path, token), { method: 'PUT', body: JSON.stringify(v) });
+describe('pair sessions', () => {
+  beforeAll(async () => {
+    await db.doc('codes/TEST-PAIR1-A').set({ experimentId: 'vr-pilot', condition: 'vr-pair-shared', orderIndex: 0, agentMode: 'suggest', active: true, pairId: 'pair-1' });
+    await db.doc('codes/TEST-PAIR1-B').set({ experimentId: 'vr-pilot', condition: 'vr-pair-shared', orderIndex: 0, agentMode: 'suggest', active: true, pairId: 'pair-1' });
+  });
+  it('redeeming a pair code returns the pair and links both members', async () => {
+    const a = await anonToken(), b = await anonToken(), c = await anonToken();
+    const ra = await (await redeem(a.token, 'TEST-PAIR1-A')).json() as { pairId: string; participantId: string };
+    expect(ra.pairId).toBe('pair-1');
+    expect(ra.participantId).toBe('TEST-PAIR1-A');
+    await redeem(b.token, 'TEST-PAIR1-B');
+    const doc = await db.doc('vrSessions/pair-1').get();
+    expect(doc.data()!.uids).toEqual(expect.arrayContaining([a.uid, b.uid]));
+    expect((await fetch(`${FS}/vrSessions/pair-1`, { headers: { Authorization: `Bearer ${a.token}` } })).status).toBe(200);
+    expect((await fetch(`${FS}/vrSessions/pair-1`, { headers: { Authorization: `Bearer ${c.token}` } })).status).toBe(403);
+    expect((await fetch(`${FS}/vrSessions/pair-1`, { method: 'PATCH', headers: { Authorization: `Bearer ${a.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: {} }) })).status).toBe(403);
+  });
+  it('RTDB: only the two slot holders can use a session; only the host publishes state', async () => {
+    const h = await anonToken(), g = await anonToken(), x = await anonToken();
+    const room = `R${Date.now()}`;
+    expect((await put(`vrSessions/${room}/slots/host`, h.token, h.uid)).status).toBe(200);
+    expect((await put(`vrSessions/${room}/slots/host`, x.token, x.uid)).status).toBe(401); // taken
+    expect((await put(`vrSessions/${room}/slots/guest`, g.token, g.uid)).status).toBe(200);
+    expect((await put(`vrSessions/${room}/slots/guest`, x.token, x.uid)).status).toBe(401); // full
+    expect((await put(`vrSessions/${room}/state/frame`, h.token, '{}')).status).toBe(200);
+    expect((await put(`vrSessions/${room}/state/frame`, g.token, '{}')).status).toBe(401);
+    expect((await put(`vrSessions/${room}/intents/a1`, g.token, { from: 'g', intent: '{}', input: 'pointer', t: 1 })).status).toBe(200);
+    expect((await fetch(RTDB(`vrSessions/${room}/state`, g.token))).status).toBe(200);
+    expect((await fetch(RTDB(`vrSessions/${room}/state`, x.token))).status).toBe(401);
+    expect((await fetch(RTDB(`vrSessions/${room}/presence`, x.token))).status).toBe(401);
+  });
+});

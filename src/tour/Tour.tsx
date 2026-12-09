@@ -63,6 +63,9 @@ function restoreSnapshot() {
   useApp.getState().set((s) => ({ wsEpoch: s.wsEpoch + 1 }));
 }
 
+// TandemVR: the VR tour (src/xr/tour) uses the same practice task and snapshot, then ends with endTour()
+export function beginPractice(required: boolean) { startedAt = Date.now(); takeSnapshot(); logEvent('tour_start', { required, vr: true }); useApp.getState().set({ agentOpen: false, handGuide: false }); enterPractice(); }
+
 export function endTour(completed: boolean) {
   const st = useApp.getState();
   const t = st.tour;

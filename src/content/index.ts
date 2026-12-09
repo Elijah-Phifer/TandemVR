@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { buildArm } from '../sim/kinematics/arm';
 import type { ArmDef, ArmJson, PredicateDef, Pose, SceneDef, ConveyorDef } from '../sim/types';
 import type { RobotSetup } from '../sim/SimCore';
+import { VR_CONDITION_FIELDS, VR_EXPERIMENT_FIELDS, vrExperimentProblems } from '../xr/schema'; // TandemVR
 
 const armFiles = import.meta.glob('../../content/arms/*.json', { eager: true, import: 'default' });
 const sceneFiles = import.meta.glob('../../content/scenes/*.json', { eager: true, import: 'default' });
@@ -67,15 +68,17 @@ export const ExperimentZ = z.object({
     agent: z.object({
       mode: z.enum(['off', 'qa', 'suggest']), model: z.string().optional(), promptVersion: z.string(),
       // AI-partner features for this condition; anything left out is off
-      features: z.object({ visuals: z.boolean().default(false), plans: z.boolean().default(false), preview: z.boolean().default(false) }).partial().optional(),
+      features: z.object({ visuals: z.boolean().default(false), plans: z.boolean().default(false), preview: z.boolean().default(false), point: z.boolean().optional() /* TandemVR: avatar pointing (absent = off, so desktop shapes are unchanged) */ }).partial().optional(),
     }),
     tour: z.boolean().optional(),
     taskSequence: z.array(z.string()),
+    ...VR_CONDITION_FIELDS, // TandemVR
   })),
   assignment: z.literal('byCode'),
   counterbalance: z.object({ method: z.literal('latinSquare'), over: z.literal('taskSequence'), fixedPrefix: z.number().optional() }).optional(),
   postSurveyUrl: z.string().optional(),
   logging: z.object({ telemetry: z.boolean(), snapshotDebounceMs: z.number() }),
+  ...VR_EXPERIMENT_FIELDS, // TandemVR
 });
 export type ExperimentDef = z.infer<typeof ExperimentZ>;
 
@@ -101,6 +104,8 @@ for (const t of Object.values(TASKS)) {
   for (const r of robots ?? []) if (!ARMS[r.armId]) throw new Error(`Invalid scene ${t.sceneId}: unknown arm ${r.armId}`);
 }
 export const EXPERIMENTS: Record<string, ExperimentDef> = load<ExperimentDef>(experimentFiles, ExperimentZ, 'experiment');
+// TandemVR: VR conditions use single-arm blocks tasks only (SPEC-VR §8.3)
+for (const e of Object.values(EXPERIMENTS)) { const errs = vrExperimentProblems(e, TASKS, (t) => !!SCENES[t.sceneId]?.robots); if (errs.length) throw new Error(`Invalid experiment ${e.id}: ${errs.join('; ')}`); }
 
 /** Demo level list: tasks with a `demo` entry, by `demo.order`. Study sequences come from experiments instead. */
 export const DEMO_TASKS: string[] = Object.values(TASKS).filter((t) => t.demo).sort((a, b) => a.demo!.order - b.demo!.order || a.id.localeCompare(b.id)).map((t) => t.id);

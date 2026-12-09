@@ -15,6 +15,7 @@ export type PendantScreen = 'home' | 'task' | 'program' | 'jog' | 'positions' | 
 export interface StudyInfo {
   code: string; sessionId: string; experimentId: string; condition: string;
   taskSequence: string[]; agentMode: AgentMode; features: AgentFeatures; model?: string; promptVersion: string; postSurveyUrl?: string;
+  vr?: import('../xr/hooks').VrCondition; // TandemVR: set only for platform "vr" conditions
 }
 /** One arm's program in a multi-arm task (SPEC §21.2). Blocks for every lane live in `Workspace.blocks`. */
 export interface Lane { code: string; targets: Record<string, Target> }
@@ -49,7 +50,7 @@ export type PlanCheck =
   | { type: 'goal'; index: number };
 export interface PlanStep { text: string; check?: PlanCheck; done: boolean }
 export interface Plan { id: string; title: string; steps: PlanStep[]; createdAt: number }
-export interface TourState { step: number; required: boolean }
+export interface TourState { step: number; required: boolean; vr?: boolean /* TandemVR: run by src/xr/tour, not the desktop overlay */ }
 export interface Proposal {
   id: string; kind: 'code' | 'blocks'; explanation: string;
   newProgram?: string; blocksJson?: object;

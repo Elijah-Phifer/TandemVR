@@ -20,3 +20,18 @@ export async function addTokens(db: Firestore, keys: string[], usage: { prompt_t
   for (const k of keys) batch.set(db.doc(`usage/${k}_${today()}`), { promptTokens: FieldValue.increment(usage.prompt_tokens ?? 0), completionTokens: FieldValue.increment(usage.completion_tokens ?? 0) }, { merge: true });
   await batch.commit();
 }
+
+/** TandemVR: audio quotas in seconds (kept in the same daily usage docs as `audioSeconds`). */
+export async function checkAudio(db: Firestore, checks: { key: string; seconds: number }[], add: number): Promise<string | null> {
+  return db.runTransaction(async (tx) => {
+    const refs = checks.map((c) => db.doc(`usage/${c.key}_${today()}`));
+    const snaps = await Promise.all(refs.map((r) => tx.get(r)));
+    for (let i = 0; i < checks.length; i++) if ((snaps[i].data()?.audioSeconds ?? 0) + add > checks[i].seconds) return checks[i].key.split(':')[0];
+    return null;
+  });
+}
+export async function addAudio(db: Firestore, keys: string[], seconds: number) {
+  const batch = db.batch();
+  for (const k of keys) batch.set(db.doc(`usage/${k}_${today()}`), { audioSeconds: FieldValue.increment(seconds), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  await batch.commit();
+}

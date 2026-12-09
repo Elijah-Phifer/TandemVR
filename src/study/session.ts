@@ -7,8 +7,10 @@ import { callFunction, firebaseEnabled, getDb, initFirebase } from '../firebase'
 import { CONFIG } from '../config';
 import { PROMPT_VERSION } from '../agent/prompts/system.v4';
 import type { LogEvent } from './events';
+import { checkVrStart, localRedeemVr, sessionStamp, startPairContext, vrConditionInfo } from '../xr/study'; // TandemVR
+import { mountVrCard } from '../xr/hooks'; // TandemVR
 
-export interface RedeemResult { sessionId: string; experimentId: string; condition: string; orderIndex: number; checkpoint?: string | null; rebound?: boolean }
+export interface RedeemResult { sessionId: string; experimentId: string; condition: string; orderIndex: number; checkpoint?: string | null; rebound?: boolean; pairId?: string; participantId?: string /* TandemVR: pair sessions */ }
 interface Checkpoint { taskIndex: number; workspaces: Record<string, Workspace>; chats: Record<string, ChatMsg[]>; plans?: Record<string, Plan>; passed: Record<string, boolean>; grades?: Record<string, GradeResult>; timeLeftSec: number | null; tourDone?: boolean; savedAt: number }
 
 /** Cyclic Latin square over the tasks after a fixed prefix (e.g. a tutorial that always comes first). */
@@ -30,6 +32,7 @@ export function startDemo(taskId = DEMO_TASKS[0]) {
 
 /** Local study mode for development/tests without Firebase: TEST-<condition>-<n>[-<experiment id>] codes (default experiment: pilot). */
 function localRedeem(code: string): RedeemResult {
+  const vr = localRedeemVr(code); if (vr) return vr; // TandemVR: TEST-VR-… and TEST-VRPAIR-… codes
   const m = code.toUpperCase().match(/^TEST-(SUGGEST|QA|OFF)-(\d+)(?:-([A-Z0-9][A-Z0-9-]*))?$/);
   if (!m) throw new Error('Unknown code. (Local mode accepts TEST-SUGGEST-1, TEST-QA-1, TEST-OFF-1.)');
   return { sessionId: `local-${code.toLowerCase()}`, experimentId: m[3]?.toLowerCase() ?? 'pilot', condition: m[1].toLowerCase(), orderIndex: Number(m[2]) - 1, checkpoint: null };
@@ -72,11 +75,14 @@ export async function redeem(rawCode: string): Promise<void> {
   if (!exp) throw new Error(`This study (${r.experimentId}) is not available in this version of the app.`);
   const cond = exp.conditions[r.condition];
   if (!cond) throw new Error(`Unknown study condition ${r.condition}.`);
+  await checkVrStart(exp, cond); // TandemVR: headset required for VR conditions; out-of-date links refused
   const seq = orderTasks(cond.taskSequence, exp, r.orderIndex).filter((t) => TASKS[t]);
   const study: StudyInfo = {
     code, sessionId: r.sessionId, experimentId: exp.id, condition: r.condition, taskSequence: seq,
     agentMode: cond.agent.mode, features: { ...NO_FEATURES, ...cond.agent.features }, model: cond.agent.model, promptVersion: cond.agent.promptVersion, postSurveyUrl: exp.postSurveyUrl,
   };
+  const vrInfo = vrConditionInfo(cond); if (vrInfo) study.vr = vrInfo; // TandemVR
+  startPairContext(r); // TandemVR
   // checkpoint: server copy first, then local
   let cp: Checkpoint | null = null;
   try { if (r.checkpoint) cp = JSON.parse(r.checkpoint); } catch { /* ignore */ }
@@ -89,16 +95,17 @@ export async function redeem(rawCode: string): Promise<void> {
     context: () => { const s = useApp.getState(); return { taskId: s.taskId, taskIndex: s.taskIndex, simTime: host.sim ? Math.round(host.sim.simTime * 1000) / 1000 : undefined }; },
   });
   if (cp) logEvent('resume', { taskIndex: cp.taskIndex, savedAt: cp.savedAt });
-  else logEvent('session_start', { code, experimentId: exp.id, experimentVersion: exp.version, condition: r.condition, taskSequence: seq, appVersion: CONFIG.appVersion, promptVersion: PROMPT_VERSION, userAgent: navigator.userAgent });
+  else logEvent('session_start', { code, experimentId: exp.id, experimentVersion: exp.version, condition: r.condition, taskSequence: seq, appVersion: CONFIG.appVersion, promptVersion: PROMPT_VERSION, userAgent: navigator.userAgent, ...sessionStamp() /* TandemVR */ });
   if (r.rebound) logEvent('code_rebound', {});
   const idx = Math.min(cp?.taskIndex ?? 0, seq.length - 1);
   host.loadTask(seq[idx]);
   if (cp?.timeLeftSec != null) useApp.getState().set({ timeLeftSec: cp.timeLeftSec });
   startCheckpointing();
   // the interface tour is required before the first task (untimed); it is skipped on resume once done
-  if (cond.tour !== false && !useApp.getState().tourDone) useApp.getState().set({ tour: { step: 0, required: true } });
+  if (cond.tour !== false && !useApp.getState().tourDone) useApp.getState().set({ tour: { step: 0, required: true, ...(vrInfo ? { vr: true } : {}) /* TandemVR: the VR tour runs it */ } });
   const telemetry = exp.logging.telemetry;
   if (telemetry) startTelemetry();
+  if (vrInfo) mountVrCard(); // TandemVR: VR conditions start with the Enter VR card
 }
 
 let cpTimer: ReturnType<typeof setInterval> | null = null;

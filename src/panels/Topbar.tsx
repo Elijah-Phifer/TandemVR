@@ -6,6 +6,7 @@ import { host } from '../simHost';
 import { Icon } from '../ui/icons';
 import { advanceTask } from '../study/session';
 import { SoundToggles } from '../ui/SoundToggles';
+import { EnterVRButton } from '../xr/EnterVRButton'; // TandemVR
 
 const BASE = import.meta.env.BASE_URL;
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -67,6 +68,7 @@ export function Topbar() {
         )}
       </div>
       <div className="row">
+        <EnterVRButton />{/* TandemVR */}
         <SoundToggles />
         {mode === 'study'
           ? <span className="chip aqua"><span className="dot" />Study · {study?.code}</span>

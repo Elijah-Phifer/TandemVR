@@ -13,6 +13,7 @@ import type { Response } from 'express';
 import { cors, fail, verify } from './http.js';
 import { getConfig } from './config.js';
 import { addTokens, checkAndCount } from './quota.js';
+import { handleAudio, isAudioPath } from './audio.js'; // TandemVR
 
 initializeApp();
 const db = getFirestore();
@@ -30,6 +31,7 @@ export async function handleLlm(req: Request, res: Response, apiKey: string) {
   if (cors(req, res)) return;
   const cfg = await getConfig(db);
   if (req.method === 'GET' && req.path.endsWith('/config')) { res.json({ enabled: cfg.enabled, demoModels: cfg.demoModels }); return; }
+  if (isAudioPath(req.path)) return handleAudio(req, res, apiKey, db, cfg, `ip:${ipHash(clientIp(req))}`); // TandemVR voice
   if (req.method !== 'POST' || !req.path.endsWith('/chat/completions')) return void fail(res, 404, 'not_found');
   if ((req.rawBody?.length ?? 0) > MAX_BODY) return void fail(res, 413, 'too_large');
   const uid = await verify(req);
@@ -115,11 +117,17 @@ export async function handleRedeem(req: Request, res: Response) {
     const s = await tx.get(sref);
     const rebound = !!cd.boundUid && cd.boundUid !== uid;
     if (rebound) tx.delete(db.doc(`participants/${cd.boundUid}`));
-    tx.set(db.doc(`participants/${uid}`), { code, experimentId: cd.experimentId, condition: cd.condition, orderIndex: cd.orderIndex ?? 0, model: cd.model ?? null, agentMode: cd.agentMode ?? 'suggest', boundAt: FieldValue.serverTimestamp() });
+    tx.set(db.doc(`participants/${uid}`), { code, experimentId: cd.experimentId, condition: cd.condition, orderIndex: cd.orderIndex ?? 0, model: cd.model ?? null, agentMode: cd.agentMode ?? 'suggest', ...(typeof cd.voice === 'boolean' ? { voice: cd.voice } : {}) /* TandemVR */, boundAt: FieldValue.serverTimestamp() });
     tx.set(cref, { boundUid: uid, firstUsedAt: cd.firstUsedAt ?? FieldValue.serverTimestamp() }, { merge: true });
     if (!s.exists) tx.set(sref, { code, uid, experimentId: cd.experimentId, condition: cd.condition, orderIndex: cd.orderIndex ?? 0, startedAt: FieldValue.serverTimestamp() });
     else tx.update(sref, { uid, ...(rebound ? { reboundAt: FieldValue.serverTimestamp() } : {}) });
-    return { sessionId, experimentId: cd.experimentId, condition: cd.condition, orderIndex: cd.orderIndex ?? 0, rebound };
+    // TandemVR: pair codes carry a pairId; record both members' uids so they can find each other (SPEC-VR §10.4)
+    if (typeof cd.pairId === 'string') {
+      const pref = db.doc(`vrSessions/${cd.pairId}`);
+      tx.set(pref, { experimentId: cd.experimentId, condition: cd.condition, members: { [code]: uid }, uids: FieldValue.arrayUnion(uid), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      if (rebound) tx.update(pref, { uids: FieldValue.arrayRemove(cd.boundUid) });
+    }
+    return { sessionId, experimentId: cd.experimentId, condition: cd.condition, orderIndex: cd.orderIndex ?? 0, rebound, ...(typeof cd.pairId === 'string' ? { pairId: cd.pairId, participantId: code } : {}) };
   });
   if (!result) return void fail(res, 404, 'unknown_code');
   const cp = await db.doc(`sessions/${result.sessionId}/checkpoint/current`).get();

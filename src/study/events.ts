@@ -8,7 +8,9 @@ export type LogEventType =
   | 'agent_visual' | 'agent_plan' | 'plan_step_done' | 'preview_play' | 'tour_start' | 'tour_step' | 'tour_end'
   | 'focus' | 'blur' | 'panel_toggle' | 'camera_move' | 'idle_start' | 'idle_end' | 'help_open' | 'speed_change' | 'arm_change'
   // multi-arm tasks (SPEC §21.8); arm-related events above also carry `robot` there
-  | 'sync_block_add' | 'sync_block_remove' | 'lane_focus' | 'teach_all';
+  | 'sync_block_add' | 'sync_block_remove' | 'lane_focus' | 'teach_all'
+  // TandemVR (SPEC-VR §11.2)
+  | 'vr_enter' | 'vr_exit' | 'vr_recenter' | 'pair_join' | 'pair_leave' | 'role_swap' | 'host_change';
 
 export interface LogEvent {
   seq: number;
@@ -19,4 +21,11 @@ export interface LogEvent {
   simTime?: number;
   type: LogEventType;
   data?: Record<string, unknown>;
+  // TandemVR (SPEC-VR §11.2): only on events from VR / pair sessions
+  input?: 'grab' | 'pendant' | 'pointer' | 'poke' | 'voice' | 'keyboard';
+  via?: 'voice' | 'text';
+  speaker?: string;
+  pairId?: string;
+  participantId?: string;
+  vrPrompt?: string;
 }

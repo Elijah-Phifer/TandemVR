@@ -1,0 +1,29 @@
+# TandemVR (SPEC-VR §17.2): weekly check for new Tandem commits. Opens an issue listing them; merging stays manual.
+name: Upstream sync check
+on:
+  schedule: [{ cron: '0 14 * * 1' }]
+  workflow_dispatch:
+permissions: { contents: read, issues: write }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git remote add upstream https://github.com/riseatlsu/Tandem.git && git fetch --no-tags upstream main
+      - name: List new upstream commits
+        id: new
+        run: |
+          n=$(git rev-list --count HEAD..upstream/main)
+          echo "count=$n" >> "$GITHUB_OUTPUT"
+          git log --oneline HEAD..upstream/main | head -50 > new-commits.txt
+      - name: Open an issue
+        if: steps.new.outputs.count != '0'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh issue create --title "Upstream Tandem has ${{ steps.new.outputs.count }} new commit(s)" \
+            --body "Merge \`upstream/main\` into TandemVR, resolve conflicts at the \`// TandemVR\` hooks, and run lint, typecheck, unit and E2E tests.
+
+          \`\`\`
+          $(cat new-commits.txt)
+          \`\`\`"

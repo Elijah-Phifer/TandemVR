@@ -1,12 +1,14 @@
 /** Studio: build an experiment — conditions, AI mode/model/features, task sequences, counterbalancing, survey link — and issue participant codes. */
 import { useEffect, useState } from 'react';
-import { EXPERIMENTS, ExperimentZ, TASKS, type ExperimentDef } from '../content';
+import { EXPERIMENTS, ExperimentZ, TASKS, isMultiArm, type ExperimentDef } from '../content';
 import { PROMPT_VERSION } from '../agent/prompts/system.v4';
 import { CONFIG } from '../config';
 import { Area, Check, Field, Num, Select, Text, tidy } from './fields';
 import { pretty, saveFile } from './api';
 import { Icon } from '../ui/icons';
 import { CodesPanel } from './CodesPanel';
+import { VrConditionFields, VrExperimentFields } from '../xr/studio'; // TandemVR
+import { vrExperimentProblems } from '../xr/schema'; // TandemVR
 
 type Cond = ExperimentDef['conditions'][string];
 const newCond = (mode: Cond['agent']['mode'], seq: string[]): Cond => ({
@@ -38,6 +40,7 @@ export function ExperimentEditor({ sourceId, onSaved }: { sourceId: string | nul
       for (const t of c.taskSequence) if (!TASKS[t]) errs.push(`Condition “${n}”: unknown task ${t}.`);
       if (c.agent.mode !== 'off' && !c.agent.model) errs.push(`Condition “${n}” needs a model.`);
     }
+    errs.push(...vrExperimentProblems(d, TASKS, (t) => isMultiArm(t as Parameters<typeof isMultiArm>[0]))); // TandemVR
     const lens = new Set(Object.values(d.conditions).map((c) => c.taskSequence.length));
     if (lens.size > 1) errs.push('Every condition should have the same number of tasks so the conditions stay comparable.');
     if (errs.length) { setMsg({ tone: 'bad', text: errs.slice(0, 6).join(' · ') }); return; }
@@ -64,6 +67,7 @@ export function ExperimentEditor({ sourceId, onSaved }: { sourceId: string | nul
             <Check label="Counterbalance task order (Latin square)" value={!!d.counterbalance} onChange={(v) => up((e) => { e.counterbalance = v ? { method: 'latinSquare', over: 'taskSequence', fixedPrefix: 1 } : undefined; })} />
             {d.counterbalance && <Field label="Tasks kept first (not rotated)" hint="e.g. 1 keeps the tutorial first"><Num min={0} value={d.counterbalance.fixedPrefix} onChange={(v) => up((e) => { e.counterbalance!.fixedPrefix = v; })} /></Field>}
             <Check label="Log focus, idle and camera telemetry" value={d.logging.telemetry} onChange={(v) => up((e) => { e.logging.telemetry = v; })} />
+            <VrExperimentFields d={d} up={up} />{/* TandemVR */}
           </div>
 
           {Object.entries(d.conditions).map(([name, c]) => (
@@ -82,6 +86,7 @@ export function ExperimentEditor({ sourceId, onSaved }: { sourceId: string | nul
                   </div>
                 </>
               )}
+              <VrConditionFields name={name} c={c} up={up} />{/* TandemVR */}
               <Check label="Guided tour before the first task" value={c.tour !== false} onChange={(v) => up((e) => { e.conditions[name].tour = v ? undefined : false; })} />
               <Field label="Tasks, in order" wide>
                 <ol className="seq">{c.taskSequence.map((t, i) => (

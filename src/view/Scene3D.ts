@@ -94,7 +94,6 @@ export class Scene3D {
   private dragging = false;
   guideEnabled = false;
   private ro: ResizeObserver;
-  private raf = 0;
   private lastT = performance.now();
   private targetsKey = '';
   private ghosts = new Map<string, { vis: RobotVisual; holder: THREE.Group; key: string }>();
@@ -103,6 +102,9 @@ export class Scene3D {
   private offGhost: () => void;
   /** exposed for E2E hand-guide simulation */
   cbForTests: Scene3DCallbacks;
+  // TandemVR: while an immersive session runs, the XR layer renders through its own rig camera and runs per-frame hooks.
+  xrCamera: THREE.Camera | null = null;
+  xrFrameHooks = new Set<(dt: number) => void>();
 
   constructor(private host: HTMLElement, cb: Scene3DCallbacks, private onFrame: (dt: number) => SimCore | null) {
     this.cbForTests = cb;
@@ -113,6 +115,7 @@ export class Scene3D {
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.xr.enabled = true; // TandemVR: no effect until a session starts
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.tabIndex = 0;
     this.renderer.domElement.setAttribute('aria-label', '3D robot cell view. Drag to orbit, scroll to zoom.');
@@ -191,7 +194,7 @@ export class Scene3D {
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
-    this.loop();
+    this.renderer.setAnimationLoop(this.loop); // TandemVR (was requestAnimationFrame)
   }
 
   setGuide(on: boolean, mode: 'translate' | 'rotate') {
@@ -286,16 +289,18 @@ export class Scene3D {
     this.targetGroup.visible = false;
   }
 
+  // TandemVR: setAnimationLoop is requestAnimationFrame outside XR and the XR session's frame loop inside it
   private loop = () => {
-    this.raf = requestAnimationFrame(this.loop);
     if (this.paused) { this.lastT = performance.now(); return; }
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.lastT) / 1000);
     this.lastT = now;
     const sim = this.onFrame(dt);
     if (sim) this.sync(sim, dt);
-    this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    const xr = this.renderer.xr.isPresenting && this.xrCamera; // TandemVR
+    if (xr) for (const h of this.xrFrameHooks) h(dt);
+    else this.controls.update();
+    this.renderer.render(this.scene, xr ? this.xrCamera! : this.camera);
   };
 
   // ---------------- scene construction
@@ -635,7 +640,8 @@ export class Scene3D {
   }
 
   dispose() {
-    cancelAnimationFrame(this.raf);
+    this.renderer.setAnimationLoop(null); // TandemVR
+
     this.offGhost();
     for (const g of this.ghosts.values()) g.vis.dispose();
     for (const r of this.robots.values()) r.vis.dispose();

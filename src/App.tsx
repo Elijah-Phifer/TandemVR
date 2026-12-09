@@ -30,6 +30,7 @@ export function App() {
   const mode = useApp((s) => s.mode);
   const taskId = useApp((s) => s.taskId);
   const study = useApp((s) => s.study);
+  const vrTour = useApp((s) => !!s.tour?.vr); // TandemVR: the VR tour replaces the desktop overlay
   const [booted, setBooted] = useState(false);
   const stageRef = useRef<HTMLElement>(null);
 
@@ -58,7 +59,7 @@ export function App() {
         </main>
       </div>
       {am !== 'off' && <ErrorBoundary label="AI partner" compact><AgentDock /></ErrorBoundary>}
-      <ErrorBoundary label="tour" compact><TourOverlay /></ErrorBoundary>
+      {!vrTour && <ErrorBoundary label="tour" compact><TourOverlay /></ErrorBoundary>}
       <Toasts />
       <MobileBlock />
     </>

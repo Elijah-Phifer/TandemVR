@@ -8,6 +8,7 @@
  * Browsers block audio until the first click on a page, so a blocked line plays on the next click or key.
  */
 import { useApp, type Workspace } from '../store';
+import { agentSpeaking } from '../xr/hooks'; // TandemVR
 import { sound } from '../audio/sound';
 import { FAULT_LINES } from './lines';
 
@@ -48,6 +49,7 @@ export function stopVoice() {
 /** Speak a line by id (no-op outside the demo, when muted, or if the line wasn't recorded). */
 export function speak(id: string, kind: VoiceKind) {
   if (!enabled()) return;
+  if (agentSpeaking()) return; // TandemVR: the AI partner's speech wins; the guide line is skipped (SPEC-VR §9.2)
   if (current && PRIORITY[current.kind] > PRIORITY[kind]) return;
   voiceState.requested = id;
   void loadManifest().then(() => {

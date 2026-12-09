@@ -1,6 +1,13 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { studioPlugin } from './scripts/vite/studio-plugin';
+import { execFileSync } from 'node:child_process';
+
+// TandemVR (SPEC-VR §17.4): stamp the build with the Tandem commit it is based on and TandemVR's own commit.
+// CI sets the env vars; local builds ask git (empty `upstream` remote → 'dev').
+const git = (...a: string[]) => { try { return execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
+process.env.VITE_UPSTREAM_SHA ||= git('merge-base', 'HEAD', 'upstream/main') || 'dev';
+process.env.VITE_VR_VERSION ||= git('rev-parse', 'HEAD') || 'dev';
 
 export default defineConfig({
   base: process.env.VITE_BASE ?? '/Tandem/',

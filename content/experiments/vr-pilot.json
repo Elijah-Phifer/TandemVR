@@ -1,0 +1,121 @@
+{
+  "id": "vr-pilot",
+  "version": "1",
+  "pairs": true,
+  "conditions": {
+    "vr-suggest": {
+      "platform": "vr",
+      "voice": true,
+      "avatar": true,
+      "agent": {
+        "mode": "suggest",
+        "model": "gpt-5-mini",
+        "promptVersion": "sys-v4.1",
+        "features": {
+          "visuals": false,
+          "plans": false,
+          "preview": false,
+          "point": true
+        }
+      },
+      "taskSequence": [
+        "tut-jog-teach",
+        "factory-pick-one",
+        "kitchen-pour"
+      ]
+    },
+    "vr-qa": {
+      "platform": "vr",
+      "voice": true,
+      "avatar": true,
+      "agent": {
+        "mode": "qa",
+        "model": "gpt-5-mini",
+        "promptVersion": "sys-v4.1",
+        "features": {
+          "visuals": false,
+          "plans": false,
+          "preview": false,
+          "point": true
+        }
+      },
+      "taskSequence": [
+        "tut-jog-teach",
+        "factory-pick-one",
+        "kitchen-pour"
+      ]
+    },
+    "vr-off": {
+      "platform": "vr",
+      "agent": {
+        "mode": "off",
+        "promptVersion": "sys-v4.1"
+      },
+      "taskSequence": [
+        "tut-jog-teach",
+        "factory-pick-one",
+        "kitchen-pour"
+      ]
+    },
+    "vr-pair-dn": {
+      "platform": "vr",
+      "voice": true,
+      "avatar": true,
+      "multiUser": {
+        "control": "driverNavigator",
+        "autoSwapMinutes": 10
+      },
+      "agent": {
+        "mode": "suggest",
+        "model": "gpt-5-mini",
+        "promptVersion": "sys-v4.1",
+        "features": {
+          "visuals": false,
+          "plans": false,
+          "preview": false,
+          "point": true
+        }
+      },
+      "taskSequence": [
+        "tut-jog-teach",
+        "factory-pick-one",
+        "kitchen-pour"
+      ]
+    },
+    "vr-pair-shared": {
+      "platform": "vr",
+      "voice": true,
+      "avatar": true,
+      "multiUser": {
+        "control": "shared"
+      },
+      "agent": {
+        "mode": "suggest",
+        "model": "gpt-5-mini",
+        "promptVersion": "sys-v4.1",
+        "features": {
+          "visuals": false,
+          "plans": false,
+          "preview": false,
+          "point": true
+        }
+      },
+      "taskSequence": [
+        "tut-jog-teach",
+        "factory-pick-one",
+        "kitchen-pour"
+      ]
+    }
+  },
+  "assignment": "byCode",
+  "counterbalance": {
+    "method": "latinSquare",
+    "over": "taskSequence",
+    "fixedPrefix": 1
+  },
+  "postSurveyUrl": "https://example.org/post-survey",
+  "logging": {
+    "telemetry": true,
+    "snapshotDebounceMs": 2000
+  }
+}

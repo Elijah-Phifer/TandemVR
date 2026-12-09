@@ -2,6 +2,15 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+> **This repo is TandemVR, a fork of Tandem.** Read `SPEC-VR.md` before changing anything. Keep VR code in `src/xr/` and keep changes to upstream files to small hooks marked `// TandemVR:`. Never "fix" or refactor upstream code in this repo; make that change in Tandem and merge it in (`git fetch upstream && git merge upstream/main`, never rebase).
+>
+> - **VR layer** (`src/xr/`, lazy-loaded; the landing page never imports it). `hooks.ts` is the only module upstream files import. `index.ts` (`startXR`) reuses the desktop viewport's renderer and scene (`Scene3D.xrCamera` / `xrFrameHooks`, the loop runs through `renderer.setAnimationLoop`), so `host.frame` and runs behave exactly as on desktop.
+> - **Panels** are canvas textures (`ui/panel.ts`), not DOM: each panel redraws only when its `key()` changes. The VR block editor (`ui/blocksPanel.ts`) edits a tree model (`model.ts`) over the steps JSON and keeps block ids, so highlighting and round trips work (`tests/unit/xr/roundtrip.test.ts`).
+> - **Every VR action goes through `act(intent, input)`** (`actions.ts`): it tags logged events with `input` and, in a pair session, routes to the host (`multiuser/`). The host applies intents with `applyIntent` (`multiuser/protocol.ts`); roles and locks are pure (`multiuser/roles.ts`).
+> - **Desktop must stay identical to upstream** (SPEC-VR V13): `eventExtras()` and `vrPromptAddendum()` return nothing on desktop, `features.point` is optional, and `tests/unit/xr/desktopInvariance.test.ts` checks it.
+> - **Voice:** `/v1/audio/transcriptions` (raw audio body) and `/v1/audio/speech` on the same `llmProxy` (`functions/src/audio.ts`); the mock LLM serves both. The server picks the models.
+> - **Tests:** `tests/unit/xr/`, and `tests/e2e/xr/` with IWER (`?iwer`, `window.__tandemXR`: `widget()` + `aim()` + `button()` to press panel widgets, `toFloor()` + `hand()` to grab the tool).
+
 **Tandem** ("Program cobots, together") is a browser-based cobot programming simulator with an in-browser AI partner and a research study mode. `SPEC.md` is the design source of truth. §0 lists where the v1 build deviates from the original draft, and §20 is the acceptance check. Update SPEC.md when a design decision changes.
 
 ## Commands

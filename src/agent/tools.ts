@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Lanes, Step } from '../blocks/steps';
 import type { AgentFeatures } from '../store';
 import { CLIPS, CLIP_IDS } from './clips';
+import { vrExtraTools } from '../xr/hooks'; // TandemVR
 
 /** A candidate program: single-arm (program / steps) or multi-arm (programs / lanes, keyed by robot id). */
 export interface ProgramArgs { program?: string; steps?: Step[]; programs?: Record<string, string>; lanes?: Lanes }
@@ -127,5 +128,6 @@ export function makeTools(b: AgentBridge, mode: 'qa' | 'suggest', features: Agen
       schema: z.object({ proposalId: z.string().optional() }),
     }));
   }
+  tools.push(...vrExtraTools()); // TandemVR: avatar point_at, only in VR with features.point (empty on desktop)
   return tools;
 }

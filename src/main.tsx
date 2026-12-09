@@ -20,7 +20,7 @@ function boot() {
   // Routing: ?code= / ?study → study gate; ?demo[=taskId][&tour] → the app; anything else → the landing page.
   const params = new URLSearchParams(location.search);
   const editor = params.has('editor');
-  const route = params.has('code') || params.has('study') || params.has('demo') || params.has('tour') ? 'app' : 'landing';
+  const route = params.has('code') || params.has('study') || params.has('demo') || params.has('tour') || params.has('vr') ? 'app' : 'landing'; // TandemVR: ?vr
   useApp.getState().set({ route: editor ? 'landing' : route }); // 'landing' keeps music off in the editor unless toggled
 
   initSound();
@@ -40,6 +40,8 @@ function boot() {
   }
   const page = editor ? (Studio ? <Studio /> : <NoStudio />) : route === 'app' ? <App /> : <Landing />;
   createRoot(document.getElementById('root')!).render(<Suspense fallback={<Splash />}>{page}</Suspense>);
+  // TandemVR: ?vr opens the app with an Enter VR card (lazy; the landing page never loads the VR layer)
+  if (params.has('vr') && route === 'app') void import('./xr/hooks').then((m) => m.mountVrCard());
 
 }
 
@@ -49,6 +51,8 @@ const hot = import.meta.hot;
 const rerun = !!hot?.data.booted;
 if (hot) hot.data.booted = true;
 if (rerun) location.reload();
+// TandemVR: ?iwer (dev / E2E builds only) installs the emulated headset first
+else if ((import.meta.env.DEV || import.meta.env.VITE_E2E === 'true') && new URLSearchParams(location.search).has('iwer')) void import('./xr/testing/iwer').then((m) => m.installIwer()).then(boot);
 else boot();
 
 if (import.meta.env.DEV || import.meta.env.VITE_E2E === 'true') {

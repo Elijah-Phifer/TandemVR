@@ -11,6 +11,7 @@ import { GoalList, go } from '../pendant/screens';
 import { soundFrame } from '../audio/sound';
 import { onGhost, playGhost } from './ghost';
 import { TOUR_TASK_ID } from '../tour/steps';
+import { registerScene } from '../xr/hooks'; // TandemVR
 
 const SPEEDS = [0.25, 0.5, 1, 2, 5, 10];
 export function Viewport({ onAskAgent }: { onAskAgent?: () => void }) {
@@ -67,6 +68,7 @@ export function Viewport({ onAskAgent }: { onAskAgent?: () => void }) {
       return host.sim;
     });
     sceneRef.current = s3;
+    registerScene(s3); // TandemVR
     if (import.meta.env.DEV || import.meta.env.VITE_E2E === 'true') {
       // Test hook: drive a hand-guide drag through the same callbacks the gizmo uses.
       (window as unknown as Record<string, unknown>).__tandemGuide = (dxMm: number, dyMm = 0, dzMm = 0) => {
@@ -97,7 +99,7 @@ export function Viewport({ onAskAgent }: { onAskAgent?: () => void }) {
     };
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('pointerup', onUp);
-    return () => { el.removeEventListener('pointerdown', onDown); el.removeEventListener('pointerup', onUp); s3.dispose(); sceneRef.current = null; };
+    return () => { el.removeEventListener('pointerdown', onDown); el.removeEventListener('pointerup', onUp); registerScene(null); s3.dispose(); sceneRef.current = null; };
   }, [set]);
 
   useEffect(() => { sceneRef.current?.setGuide(handGuide, hgMode); }, [handGuide, hgMode]);
