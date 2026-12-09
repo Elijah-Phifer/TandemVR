@@ -3,7 +3,7 @@
  * React components talk to it through these functions; the viewport reads `host.sim` every frame.
  */
 import { TASKS, robotsFor, sceneForTask, type TaskDef } from './content';
-import { DEFAULT_DEMO_MODEL, DEFAULT_MULTI_ARM_MODEL } from './config';
+import { DEFAULT_DEMO_MODEL, DEFAULT_MULTI_ARM_MODEL, pickedDemoModel } from './config';
 import { SimCore } from './sim/SimCore';
 import { evaluateAll } from './sim/predicates/evaluators';
 import { DEG, invRigid, mul, rotX, rotY, rotZ, trans, type M4 } from './sim/math/mat4';
@@ -62,8 +62,8 @@ class SimHost {
       st.set((s) => ({ workspaces: { ...s.workspaces, [taskId]: ws } }));
     }
     this.buildSim();
-    // demo: each task starts on its default model (visitors can still switch in the AI partner)
-    if (useApp.getState().mode === 'demo') useApp.getState().set({ demoModel: robots ? DEFAULT_MULTI_ARM_MODEL : DEFAULT_DEMO_MODEL });
+    // demo: each task starts on its default model, unless the visitor picked one in the AI partner
+    if (useApp.getState().mode === 'demo') useApp.getState().set({ demoModel: pickedDemoModel() ?? (robots ? DEFAULT_MULTI_ARM_MODEL : DEFAULT_DEMO_MODEL) });
     useApp.getState().set({ taskId, fault: null, highlight: {}, laneStates: {}, arm: this.sim.primary, lastTrace: null, showSuccess: false, showGrade: false, console: [], handGuide: false, taskStartedAt: Date.now(), timeLeftSec: task.timeLimitSec ?? null });
     this.refreshPredicates(true);
     logEvent('task_start', { taskId, armId: this.armId(), editor: currentWorkspace().editor });

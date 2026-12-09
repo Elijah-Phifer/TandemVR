@@ -33,7 +33,8 @@ export interface ChatMsg {
   text: string;
   visual?: ChatVisual;
   planId?: string;
-  tool?: { name: string; status: 'running' | 'done' | 'error'; summary?: string };
+  /** detail: what the step was about (a search query, a plan title); note: why it failed; t0/t1: wall-clock ms. */
+  tool?: { name: string; status: 'running' | 'done' | 'error'; summary?: string; detail?: string; note?: string; t0?: number; t1?: number };
   proposal?: Proposal;
 }
 export type ChatVisual =

@@ -6,6 +6,11 @@ export interface LlmConfig {
   limits: { demo: { requests: number; tokens: number }; study: { requests: number; tokens: number } };
   demoDailyTokenBudget: number;
   maxOutputTokens: number;
+  /**
+   * Salted IP hashes (same hash as usage/ip:* docs) exempt from the per-user and per-IP demo limits, e.g. the
+   * study team's own machines. Stored hashed so no raw IP sits in Firestore. The global demo budget still applies.
+   */
+  unlimitedIpHashes: string[];
 }
 export const DEFAULT_CONFIG: LlmConfig = {
   enabled: true,
@@ -13,6 +18,7 @@ export const DEFAULT_CONFIG: LlmConfig = {
   limits: { demo: { requests: 40, tokens: 150_000 }, study: { requests: 600, tokens: 3_000_000 } },
   demoDailyTokenBudget: 3_000_000,
   maxOutputTokens: 4000,
+  unlimitedIpHashes: [],
 };
 let cache: { at: number; cfg: LlmConfig } | null = null;
 export async function getConfig(db: Firestore): Promise<LlmConfig> {

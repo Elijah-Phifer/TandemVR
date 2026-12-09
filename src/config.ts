@@ -22,3 +22,12 @@ const MODEL_PRICE: Record<string, number> = {
 export const DEFAULT_DEMO_MODEL = [...CONFIG.demoModels].sort((a, b) => (MODEL_PRICE[a] ?? Infinity) - (MODEL_PRICE[b] ?? Infinity))[0] ?? 'gpt-5-nano';
 /** Multi-arm tasks are too hard for the smallest model: the demo starts them on gpt-5-mini when it's allowed. */
 export const DEFAULT_MULTI_ARM_MODEL = CONFIG.demoModels.includes('gpt-5-mini') ? 'gpt-5-mini' : DEFAULT_DEMO_MODEL;
+
+/** A model the visitor picked themselves in the demo; it wins over the per-task defaults, across tasks and reloads. */
+const PICKED_KEY = 'tandem.demoModel';
+export function pickedDemoModel(): string | null {
+  try { const m = localStorage.getItem(PICKED_KEY); return m && CONFIG.demoModels.includes(m) ? m : null; } catch { return null; }
+}
+export function setPickedDemoModel(model: string) {
+  try { localStorage.setItem(PICKED_KEY, model); } catch { /* private mode: keep it for this page only */ }
+}

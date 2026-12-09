@@ -61,7 +61,51 @@ export function normalizeToolArgs(name: string, args: Record<string, unknown>): 
     if (v && typeof v === 'object' && !Array.isArray(v)) out[k] = v;
   }
   if (name === 'propose_patch' && (typeof out.explanation !== 'string' || !out.explanation.trim())) out.explanation = 'Updated program.';
+  // Models (GPT-5 family especially) fill unused optional fields with null; zod's .optional() rejects null.
+  for (const k of Object.keys(out)) if (out[k] === null) delete out[k];
+  if (name === 'make_plan') return normalizePlanArgs(out);
   return out;
+}
+
+const pick = <T extends string>(list: readonly T[], v: unknown): T | undefined => {
+  if (typeof v !== 'string') return undefined;
+  const key = (s: string) => s.toLowerCase().replace(/^robot\./, '').replace(/[^a-z.]/g, '');
+  return list.find((x) => key(x) === key(v));
+};
+/**
+ * make_plan arrives with nulls in unused check fields ({type: "target", command: null, screen: null, …}),
+ * check: null, capitalized screens ("Jog"), "robot.moveL()", plain-string steps or too many steps. A check the
+ * app cannot use is dropped (the step becomes one the user ticks) instead of failing the whole plan.
+ */
+function normalizePlanArgs(a: Record<string, unknown>): Record<string, unknown> {
+  const parse = (v: unknown) => { if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch { return v; } };
+  if (typeof a.title !== 'string' || !a.title.trim()) a.title = 'Plan';
+  const raw = parse(a.steps);
+  if (!Array.isArray(raw)) return a;
+  a.steps = raw.slice(0, 8).map((s) => {
+    if (typeof s === 'string') return { text: s };
+    if (!s || typeof s !== 'object') return s;
+    const o = s as Record<string, unknown>;
+    const text = [o.text, o.step, o.title, o.description].find((v) => typeof v === 'string' && v.trim());
+    const step: Record<string, unknown> = { text: text ?? o.text };
+    const check = planCheck(parse(o.check));
+    if (check) step.check = check;
+    return step;
+  });
+  return a;
+}
+function planCheck(c: unknown): Record<string, unknown> | undefined {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return undefined;
+  const o = c as Record<string, unknown>;
+  const type = pick(CHECK_TYPES, o.type);
+  switch (type) {
+    case 'target': return typeof o.name === 'string' && o.name.trim() ? { type, name: o.name.trim() } : { type };
+    case 'uses': { const command = pick(COMMANDS, o.command); return command && { type, command }; }
+    case 'screen': { const screen = pick(SCREENS, typeof o.screen === 'string' ? o.screen.replace('/', '') : o.screen); return screen && { type, screen }; }
+    case 'goal': { const index = o.index === null || o.index === '' ? NaN : Number(o.index); return Number.isInteger(index) && index >= 0 ? { type, index } : undefined; }
+    case 'holding': case 'run': return { type };
+    default: return undefined;
+  }
 }
 
 export function makeTools(b: AgentBridge, mode: 'qa' | 'suggest', features: AgentFeatures, multi = false): StructuredToolInterface[] {
