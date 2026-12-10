@@ -152,8 +152,8 @@ describe('redeemCode + security rules', () => {
 });
 
 // TandemVR voice endpoints (SPEC-VR §9.2)
-const stt = (token: string | null, bytes = 8000, type = 'audio/webm') => fetch(`${FN}/llmProxy/v1/audio/transcriptions`, {
-  method: 'POST', headers: { 'Content-Type': type, Origin: 'http://localhost:5173', ...(token ? { 'X-Firebase-Token': token } : {}) }, body: new Uint8Array(bytes),
+const stt = (token: string | null, bytes = 8000, type = 'audio/webm', ip?: string) => fetch(`${FN}/llmProxy/v1/audio/transcriptions`, {
+  method: 'POST', headers: { 'Content-Type': type, Origin: 'http://localhost:5173', ...(token ? { 'X-Firebase-Token': token } : {}), ...(ip ? { 'X-Forwarded-For': ip } : {}) }, body: new Uint8Array(bytes),
 });
 const tts = (token: string | null, input: string) => fetch(`${FN}/llmProxy/v1/audio/speech`, {
   method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:5173', ...(token ? { 'X-Firebase-Token': token } : {}) }, body: JSON.stringify({ input, model: 'client-picked-model' }),
@@ -191,6 +191,16 @@ describe('llmProxy audio', () => {
     expect((await stt(token, 8000)).status).toBe(429);
     await db.doc('config/llm').set({ voice: { enabled: false } }, { merge: true });
     expect((await tts(token, 'hi')).status).toBe(503);
+  });
+  it('exempts unlimited IP hashes from the per-user and per-IP audio limits, not the global budget', async () => {
+    const ip = '203.0.113.8';
+    const hash = createHash('sha256').update(`${IP_SALT}:${ip}`).digest('hex').slice(0, 24);
+    await db.doc('config/llm').set({ limits: { demo: { requests: 50, tokens: 1e9, audioSeconds: 3 }, study: { requests: 50, tokens: 1e9 } }, unlimitedIpHashes: [hash] }, { merge: true });
+    const { token } = await anonToken();
+    for (let i = 0; i < 3; i++) expect((await stt(token, 8000, 'audio/webm', ip)).status).toBe(200); // ~6 s, over the 3 s limit
+    await db.doc('config/llm').set({ demoDailyAudioSeconds: 1 }, { merge: true });
+    await new Promise((res) => setTimeout(res, 300));
+    expect((await stt(token, 8000, 'audio/webm', ip)).status).toBe(429);
   });
   it('refuses voice to study participants whose agent is off', async () => {
     const { token } = await anonToken();

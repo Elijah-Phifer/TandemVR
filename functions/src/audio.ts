@@ -61,7 +61,9 @@ export async function handleAudio(req: Request, res: Response, apiKey: string, d
   } else {
     keys = [`uid:${uid}`, ipKey, 'demo:global'];
     const lim = cfg.limits.demo.audioSeconds ?? 600;
-    const q = await checkAudio(db, [{ key: keys[0], seconds: lim }, { key: ipKey, seconds: lim }, { key: 'demo:global', seconds: cfg.demoDailyAudioSeconds ?? 36_000 }], seconds);
+    // the same exemption as chat (upstream's unlimitedIpHashes): no per-user / per-IP limit, the global budget still applies
+    const unlimited = Array.isArray(cfg.unlimitedIpHashes) && cfg.unlimitedIpHashes.includes(ipKey.slice('ip:'.length));
+    const q = await checkAudio(db, [...(unlimited ? [] : [{ key: keys[0], seconds: lim }, { key: ipKey, seconds: lim }]), { key: 'demo:global', seconds: cfg.demoDailyAudioSeconds ?? 36_000 }], seconds);
     if (q) return void fail(res, 429, 'quota', { scope: q });
   }
 
