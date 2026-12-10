@@ -4,12 +4,15 @@
  * the offset captured at grab time, becomes the TCP target; IK is solved each frame from the current joints (30
  * iterations, as the desktop hand guide). If IK fails or the pose would collide, the robot keeps its last valid pose,
  * the ring turns red, a ghost shows where the user is pulling, and controllers pulse. A rotation lock guides position
- * only. The other hand's trigger (or the pendant's Teach key) teaches a target at the current pose.
+ * only. Hand guiding must be switched on (pendant Jog screen or Settings: off / position only / position and
+ * rotation), as on a real cobot; while it is off the tool shows no ring and a grab only explains how to turn it on.
+ * The other hand's trigger (or the pendant's Teach key) teaches a target at the current pose.
  */
 import * as THREE from 'three';
 import { host } from '../simHost';
 import { useApp } from '../store';
 import { act } from './actions';
+import { toast } from '../store';
 import { vrPrefs } from './prefs';
 import type { Pointer } from './input';
 
@@ -21,6 +24,7 @@ export class HandGuide {
   private offset = new THREE.Matrix4();
   private grabRot = new THREE.Quaternion();
   private failPulse = 0;
+  private offHintAt = 0;
   blocked = false;
   /** Pairs: may this viewer guide now (role/lock check)? */
   allowed: () => boolean = () => true;
@@ -48,10 +52,19 @@ export class HandGuide {
     // proximity glow
     let near = Infinity;
     for (const p of pointers) if (p.connected) near = Math.min(near, p.gripPos.distanceTo(tcp));
-    const ok = this.jogAllowed();
+    const on = vrPrefs.guide !== 'off';
+    const ok = this.jogAllowed() && on;
+    // hand guiding off: a grab near the tool only says how to turn it on
+    if (!on && !this.holder) {
+      for (const p of pointers) {
+        if (!p.connected || p.gripPos.distanceTo(tcp) > NEAR || !(p.squeeze.down || (p.kind === 'hand' && p.select.down))) continue;
+        if (performance.now() > this.offHintAt) { toast('Hand guiding is off. Turn it on from the pendant\'s Jog screen.'); this.offHintAt = performance.now() + 4000; }
+        p.haptic(0.2, 30);
+      }
+    }
     const mat = this.ring.material as THREE.MeshBasicMaterial;
-    const glow = this.holder ? 1 : ok && near < NEAR * 2 ? Math.max(0, 1 - (near - NEAR) / NEAR) : 0;
-    mat.opacity += ((this.holder || near < NEAR ? 0.9 : glow * 0.5) - mat.opacity) * Math.min(1, dt * 10);
+    const glow = this.holder ? 1 : !on ? 0 : ok && near < NEAR * 2 ? Math.max(0, 1 - (near - NEAR) / NEAR) : 0;
+    mat.opacity += ((this.holder || (on && near < NEAR) ? 0.9 : glow * 0.5) - mat.opacity) * Math.min(1, dt * 10);
     mat.color.set(this.blocked ? '#ef4b5f' : this.holder ? '#2fb84a' : '#5cc8ff');
     this.ring.scale.setScalar(this.holder ? 1.15 : 1 + 0.08 * Math.sin(performance.now() / 300) * glow);
 
@@ -73,9 +86,9 @@ export class HandGuide {
       const p = this.holder;
       busy.add(p);
       const released = !p.connected || (p.kind === 'hand' ? !p.select.pressed && !p.squeeze.pressed : !p.squeeze.pressed);
-      if (released || !this.jogAllowed()) { this.release(); return busy; }
+      if (released || !this.jogAllowed() || !on) { this.release(); return busy; }
       const target = p.gripMatrix.clone().multiply(this.offset);
-      if (vrPrefs.rotationLock) {
+      if (vrPrefs.guide === 'position') {
         const pos = new THREE.Vector3().setFromMatrixPosition(target);
         target.makeRotationFromQuaternion(this.grabRot).setPosition(pos);
       }

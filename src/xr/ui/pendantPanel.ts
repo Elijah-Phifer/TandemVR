@@ -187,7 +187,11 @@ export class PendantPanel extends Panel {
     d.button('jog-grip', b.x + bw + 10, y, bw, 76, r.gripperOpen ? 'Close grip' : 'Open grip', { icon: 'grip', size: 24, click: () => act({ k: 'gripper', action: r.gripperOpen ? 'close' : 'open' }, 'pendant') });
     d.button('jog-home', b.x + (bw + 10) * 2, y, bw, 76, 'Home', { icon: 'home', size: 24, click: () => act({ k: 'home' }, 'pendant') });
     y += 90;
-    d.button('jog-rotlock', b.x, y, b.w, 64, vrPrefs.rotationLock ? 'Hand guide: position only (rotation locked)' : 'Hand guide: position and rotation', { on: vrPrefs.rotationLock, icon: 'hand', size: 22, click: () => { vrPrefs.rotationLock = !vrPrefs.rotationLock; saveVrPrefs(); } });
+    // hand guiding: off (as on a real cobot until enabled), position only, or position and rotation
+    d.text('Hand guide', b.x, y + 32, { size: 22, weight: 700, color: T.ink3 });
+    const gx = b.x + 150, gw = (b.w - 150 - 16) / 3;
+    const modes: [typeof vrPrefs.guide, string][] = [['off', 'Off'], ['position', 'Position'], ['full', 'Pos + rotation']];
+    modes.forEach(([m, label], i) => d.button(`jog-guide-${m}`, gx + i * (gw + 8), y, gw, 64, label, { on: vrPrefs.guide === m, tone: vrPrefs.guide === m ? (m === 'off' ? 'slate' : 'leaf') : undefined, size: 22, click: () => { vrPrefs.guide = m; saveVrPrefs(); } }));
   }
   private positions(d: Draw, b: Box) {
     const s = useApp.getState();
@@ -241,7 +245,7 @@ export class PendantPanel extends Panel {
     const toggle = (id: string, label: string, on: boolean, fn: () => void) => { d.button(id, b.x, y, b.w, 66, label, { on, align: 'left', size: 24, click: () => { fn(); saveVrPrefs(); } }); y += 80; };
     toggle('set-hand', `Dominant hand: ${vrPrefs.dominant}`, false, () => { vrPrefs.dominant = vrPrefs.dominant === 'right' ? 'left' : 'right'; this.onPlacementChange(); });
     toggle('set-mount', vrPrefs.pendantOnTable ? 'Pendant: on the table' : 'Pendant: in my hand', vrPrefs.pendantOnTable, () => { vrPrefs.pendantOnTable = !vrPrefs.pendantOnTable; this.onPlacementChange(); });
-    toggle('set-rotlock', 'Hand guide rotation lock', vrPrefs.rotationLock, () => { vrPrefs.rotationLock = !vrPrefs.rotationLock; });
+    toggle('set-guide', `Hand guide: ${vrPrefs.guide === 'off' ? 'off' : vrPrefs.guide === 'position' ? 'position only' : 'position and rotation'}`, vrPrefs.guide !== 'off', () => { vrPrefs.guide = vrPrefs.guide === 'off' ? 'position' : vrPrefs.guide === 'position' ? 'full' : 'off'; });
     toggle('set-snap', `Snap turn: ${vrPrefs.snapDeg} deg`, false, () => { vrPrefs.snapDeg = vrPrefs.snapDeg === 30 ? 45 : vrPrefs.snapDeg === 45 ? 15 : 30; });
     toggle('set-seated', 'Seated mode', vrPrefs.seated, () => { vrPrefs.seated = !vrPrefs.seated; this.onPlacementChange(); });
   }

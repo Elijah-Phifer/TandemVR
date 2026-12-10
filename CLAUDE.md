@@ -33,6 +33,7 @@ npx tsx scripts/make-example-models.ts  # regenerate public/models/examples (for
 npx tsx scripts/record-clips.ts      # re-record public/clips/*.gif + landing thumbnails (needs mock-llm + a VITE_E2E dev server on :5180; see file header)
 npx tsx scripts/record-clips.ts --thumbs-only   # only the missing landing thumbnails (e.g. after adding a demo level)
 OPENAI_API_KEY=sk-... npm run voice:record   # record the demo voice guide (src/voice/lines.ts → public/voice/*.mp3); --dry-run lists what would be recorded
+OPENAI_API_KEY=sk-... npm run voice:record:vr   # TandemVR: record the VR tour lines (src/xr/tour/lines.ts → public/voice/vr/); a VR tour step needs a line (tests/unit/xr/tourLines.test.ts)
 ```
 
 `/` is the landing page; the app is at `/?demo` (`?demo=<taskId>`, `&tour`). Without Firebase configured, `/?code=TEST-SUGGEST-1` (or `TEST-QA-n` / `TEST-OFF-n`, optionally `-<EXPERIMENT-ID>` such as `TEST-OFF-1-DUO-PILOT`) starts a local study session that logs to IndexedDB. In dev and E2E builds, `window.__tandem` exposes `{ useApp, host, programSource, updateWorkspace }`, plus `window.__tandemSetSteps(steps)`, `window.__tandemSetLanes({ A: [...], B: [...] })` and `window.__tandemBlockly = { ws, Blockly }` for driving the app from tests.

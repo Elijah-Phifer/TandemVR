@@ -13,6 +13,8 @@ test('pair session: guest grades and hand-guides through the host', async ({ bro
   await resetMock();
   const hostErrors = await enterVr(host, '/?demo=factory-pick-one');
   const guestErrors = await enterVr(guest, '/?demo=factory-pick-one');
+  // the guest hand-guides below: switch hand guiding on (off by default, as on a real cobot)
+  await vr(guest, `a.prefs.guide = 'full'; return null;`);
   await vr(host, `await a.startPair(null); return null;`);
   const code = await vr(host, `return a.pair.ch.code;`) as string;
   expect(code).toMatch(/^[A-Z0-9]{5}$/);

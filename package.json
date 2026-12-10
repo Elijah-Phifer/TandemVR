@@ -17,6 +17,7 @@
     "docs:index": "tsx scripts/build-docs-index.ts",
     "codes:gen": "tsx scripts/gen-codes.ts",
     "voice:record": "tsx scripts/record-voice.ts",
+    "voice:record:vr": "tsx scripts/xr/record-vr-voice.ts",
     "logs:export": "tsx scripts/export-logs.ts",
     "mock-llm": "tsx tests/fixtures/mock-llm/server.ts"
   },

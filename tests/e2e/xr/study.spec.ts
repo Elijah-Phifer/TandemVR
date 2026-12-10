@@ -6,6 +6,22 @@ import { frames, press, xr } from './helpers';
 test.use({ launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }, permissions: ['microphone'] });
 
 const tourStep = (page: import('@playwright/test').Page) => app<number>(page, `return T.useApp.getState().tour?.step ?? -1;`);
+/**
+ * Grade, and grade again if the run was stopped as RUNAWAY. In CI the software-rendered headset can starve the
+ * program worker for over 3 s of real time right after the grade restarts the program (upstream's watchdog); a real
+ * headset renders on its GPU. Any other failure still fails the test.
+ */
+async function gradeUntilStep(page: import('@playwright/test').Page, step: number) {
+  const state = () => app<{ step: number; at: number; code: string; idle: boolean }>(page, `const s = T.useApp.getState(); const g = s.grades[s.taskId]; return { step: s.tour?.step ?? -1, at: g?.at ?? 0, code: g?.fault?.code ?? '', idle: !s.grading && s.runState === 'idle' };`);
+  for (let i = 0; i < 3; i++) {
+    const before = (await state()).at;
+    await press(page, 'task', 'task-grade');
+    // wait for the tour to move on, or for this grade to end in RUNAWAY
+    await expect.poll(async () => { const st = await state(); return st.step === step || (st.idle && st.at > before && st.code === 'RUNAWAY'); }, { timeout: 150_000 }).toBe(true);
+    if ((await state()).step === step) return;
+  }
+  expect(await tourStep(page)).toBe(step);
+}
 /** Press a tour button until the tour moves on (a press can land during the panel's first redraw). */
 async function tourPress(page: import('@playwright/test').Page, hit: string, from: number) {
   for (let i = 0; i < 3 && (await tourStep(page)) === from; i++) {
@@ -34,7 +50,9 @@ test('VR study: Enter VR card, VR tour with a voice question, logged input tags'
   await expect.poll(() => tourStep(page)).toBe(0);
   await tourPress(page, 'tour-next', 0); // welcome
   await tourPress(page, 'tour-next', 1); // look around
-  await expect.poll(() => tourStep(page)).toBe(2);
+  await expect.poll(() => tourStep(page)).toBe(2); // turn on hand guiding (off by default, as on a real cobot)
+  await tourPress(page, 'tour-helper', 2);
+  await expect.poll(() => tourStep(page)).toBe(3);
   // grab the tool, then teach with the other trigger while holding it
   const tcp = await app<number[]>(page, `const m = T.host.sim.tcpWorld(T.host.arm()); return [m[12], m[13], m[14]];`);
   const at = await xr<number[]>(page, 'toFloor', ...tcp);
@@ -42,28 +60,27 @@ test('VR study: Enter VR card, VR tour with a voice question, logged input tags'
   await frames(page, 4);
   await xr(page, 'button', 'right', 'squeeze', 1);
   for (let i = 1; i <= 6; i++) { await xr(page, 'hand', 'right', at[0], at[1] + 0.005 * i, at[2]); await frames(page, 2); }
-  await expect.poll(() => tourStep(page)).toBe(3);
-  await xr(page, 'button', 'left', 'trigger', 1); await frames(page, 4); await xr(page, 'button', 'left', 'trigger', 0);
   await expect.poll(() => tourStep(page)).toBe(4);
+  await xr(page, 'button', 'left', 'trigger', 1); await frames(page, 4); await xr(page, 'button', 'left', 'trigger', 0);
+  await expect.poll(() => tourStep(page)).toBe(5);
   await xr(page, 'button', 'right', 'squeeze', 0);
   await xr(page, 'hand', 'right', 0.25, 1.1, -0.2);
   await frames(page, 4);
   await setBlocks(page, [{ home: true }, { move: 'pick.approach' }]);
-  await expect.poll(() => tourStep(page)).toBe(5);
+  await expect.poll(() => tourStep(page)).toBe(6);
   await press(page, 'task', 'task-run');
-  await expect.poll(() => tourStep(page), { timeout: 90_000 }).toBe(6);
-  await press(page, 'task', 'task-grade');
   await expect.poll(() => tourStep(page), { timeout: 90_000 }).toBe(7);
-  await tourPress(page, 'tour-helper', 7);
-  await expect.poll(() => tourStep(page)).toBe(8);
   await press(page, 'task', 'task-grade');
-  await expect.poll(() => tourStep(page), { timeout: 120_000 }).toBe(9);
+  await expect.poll(() => tourStep(page), { timeout: 90_000 }).toBe(8);
+  await tourPress(page, 'tour-helper', 8);
+  await expect.poll(() => tourStep(page)).toBe(9);
+  await gradeUntilStep(page, 10);
   // push-to-talk: hold A, speak (fake mic), release; the mock transcribes "How do I teach a position?"
   await xr(page, 'button', 'right', 'a-button', 1);
   await page.waitForTimeout(1200);
   await xr(page, 'button', 'right', 'a-button', 0);
-  await expect.poll(() => tourStep(page), { timeout: 90_000 }).toBe(10);
-  await tourPress(page, 'tour-next', 10); // finish
+  await expect.poll(() => tourStep(page), { timeout: 90_000 }).toBe(11);
+  await tourPress(page, 'tour-next', 11); // finish
   await expect.poll(() => app<string>(page, `return T.useApp.getState().taskId;`)).toBe('tut-jog-teach');
   expect(await app<boolean>(page, `return T.useApp.getState().tourDone;`)).toBe(true);
 

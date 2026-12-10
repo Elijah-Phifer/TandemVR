@@ -27,6 +27,8 @@ import { Avatar } from './avatar';
 import { makePointTool } from './avatar/pointTool';
 import { PushToTalk, Speaker, voiceAvailable } from './voice';
 import { VrTour } from './tour';
+import { TourVoice } from './tour/voice';
+import { TourSignifier, type TourTarget } from './tour/signifier';
 import { preflight, micStream, micWasRefused, releaseMic, setMicLive } from './permissions';
 import { PairSession } from './multiuser/session';
 import { act } from './actions';
@@ -80,7 +82,12 @@ class VrApp {
   avatar: Avatar | null = null;
   ptt = Object.assign(new PushToTalk(), { source: micStream, setLive: setMicLive });
   speaker = new Speaker();
+  /** This viewer's VR settings (also for tests). */
+  readonly prefs = vrPrefs;
   tour = new VrTour();
+  private tourVoice = new TourVoice();
+  private signifier: TourSignifier;
+  private guideLevel = 0;
   pair: PairSession | null = null;
   private stopSpeaker: (() => void) | null = null;
   private ray = new THREE.Raycaster();
@@ -109,6 +116,10 @@ class VrApp {
   constructor(private s3: Scene3DLike) {
     this.rig = new Rig(s3.scene);
     this.guide = new HandGuide(s3.scene);
+    // the tour talks you through each step and shows where to look
+    this.signifier = new TourSignifier(s3.scene, this.rig.camera);
+    this.tour.onStep = (id, next) => { void this.tourVoice.say(id); if (next) this.tourVoice.prefetch(next); };
+    this.tour.onEnd = () => this.tourVoice.stop();
     this.wrist = new WristMenu({
       recenter: () => { this.rig.recenter(); withInput('pointer', () => logEvent('vr_recenter', {})); },
       togglePanels: () => { vrPrefs.panelsOn = !vrPrefs.panelsOn; saveVrPrefs(); this.applyPanelVisibility(); },
@@ -341,6 +352,9 @@ class VrApp {
     for (const pnl of this.panels) pnl.update(dt);
     this.tour.update({ grabbing: this.guide.active, agentOn: agentMode() !== 'off', voiceOn: this.voiceOn() });
     this.tour.panel.group.visible = this.tour.active;
+    const spec = this.tour.target();
+    this.signifier.update(dt, spec ? this.tourTarget(spec, off) : null);
+    this.guideLevel = this.tourVoice.sample();
     this.updateAvatar(dt, head);
     this.updatePresence(dt, head);
   }
@@ -608,7 +622,7 @@ class VrApp {
     const running = [...msgs].reverse().find((m) => m.role === 'tool' && m.tool?.status === 'running');
     av.setPill(s.agentBusy && running ? toolLabel(running.tool!.name) : '');
     if (this.mood && performance.now() > this.moodUntil) this.mood = null;
-    const state = this.ptt.on && this.talkVia === 'chat' ? 'listening' : this.speaker.talking ? 'talking' : this.mood ?? (s.agentBusy ? 'thinking' : 'idle');
+    const state = this.ptt.on && this.talkVia === 'chat' ? 'listening' : this.speaker.talking || this.tourVoice.talking ? 'talking' : this.mood ?? (s.agentBusy ? 'thinking' : 'idle');
     av.setState(state);
     // look at whoever spoke last; at the robot while working with tools
     const partner = this.pair ? [...this.pair.presence.values()][0] : null;
@@ -616,7 +630,7 @@ class VrApp {
     av.lookAt(look);
     av.face(head);
     av.setCaption(this.speaker.caption);
-    av.update(dt, this.speaker.sample());
+    av.update(dt, Math.max(this.speaker.sample(), this.guideLevel));
   }
 
   private updatePresence(dt: number, head: THREE.Vector3) {
@@ -656,6 +670,23 @@ class VrApp {
     if (!on) this.code.group.visible = false;
   }
   private tourCtx() { return { grabbing: false, agentOn: agentMode() !== 'off', voiceOn: this.voiceOn() }; }
+  /** Resolve a tour step's target (see VrTour.target) to a place in the world. */
+  private tourTarget(spec: string, off: Pointer | null): TourTarget | null {
+    if (spec === 'robot') {
+      const m = new THREE.Matrix4().fromArray(host.sim.tcpWorld(host.arm()));
+      return { pos: new THREE.Vector3().setFromMatrixPosition(m), normal: new THREE.Vector3(0, 0, 1), w: 0.2, h: 0.2, round: true };
+    }
+    const [id, hitId] = spec.split(':');
+    const panel = this.panels.find((x) => x.id === id);
+    if (!panel) return null;
+    if (!panel.group.visible) {
+      // the handheld pendant is hidden until the palm turns up: point at the hand that holds it
+      if (id === 'pendant' && off) return { pos: (off.kind === 'hand' ? off.palmPos : off.gripPos).clone(), normal: new THREE.Vector3(0, 0, 1), w: 0.14, h: 0.14, round: true };
+      return null;
+    }
+    const hit = hitId ? panel.hits.find((h) => h.id === hitId) : undefined;
+    return TourSignifier.panelTarget(panel, hit);
+  }
   private releaseAll() { this.guide.release(); if (this.ptt.on) void this.ptt.stop(); }
 
   private end() {
@@ -673,6 +704,8 @@ class VrApp {
     // leaving VR mid demo tour ends it (the real task comes back); the required study tour carries on
     if (this.tour.active && !useApp.getState().tour?.required) this.tour.finish(false);
     this.tour.dispose();
+    this.tourVoice.stop();
+    this.signifier.dispose();
     for (const p of this.panels) p.dispose();
     this.keyboard.dispose();
     this.guide.dispose(s3.scene);
