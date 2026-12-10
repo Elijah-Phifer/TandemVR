@@ -251,13 +251,20 @@ export class Draw {
     this.rr(x + 6, y + 4 + (prs ? 3 : 0), w - 12, h * 0.42, (o.radius ?? h / 2) - 4);
     c.fillStyle = 'rgba(255,255,255,0.35)'; c.fill();
     const fg = tone === 'ghost' && !o.on ? T.ink : '#ffffff';
-    const size = o.size ?? Math.min(30, h * 0.42);
+    // fit the label: shrink the text (down to 65%), then drop the icon, before cutting it off
+    const room = w - 36;
+    let size = o.size ?? Math.min(30, h * 0.42);
+    const want = (sz: number, withIcon: boolean) => (withIcon ? sz * 1.15 + (label ? 12 : 0) : 0) + (label ? this.measure(label, sz, 650) : 0);
+    const min = size * 0.65;
+    while (label && size > min && want(size, !!o.icon) > room) size -= 1;
+    const showIcon = !!o.icon && (!label || want(size, true) <= room);
+    if (label && !showIcon) while (size > min && want(size, false) > room) size -= 1;
     const iconSize = size * 1.15;
     const tw = label ? this.measure(label, size, 650) : 0;
-    const total = (o.icon ? iconSize + (label ? 12 : 0) : 0) + tw;
+    const total = (showIcon ? iconSize + (label ? 12 : 0) : 0) + tw;
     let cx = o.align === 'left' ? x + 24 : x + (w - total) / 2;
     const cy = y + h / 2 + (prs ? 3 : 0);
-    if (o.icon) { this.icon(o.icon, cx, cy - iconSize / 2, iconSize, fg); cx += iconSize + (label ? 12 : 0); }
+    if (showIcon) { this.icon(o.icon!, cx, cy - iconSize / 2, iconSize, fg); cx += iconSize + (label ? 12 : 0); }
     if (label) this.text(label, cx, o.sub ? cy - size * 0.45 : cy, { size, weight: 650, color: fg, maxW: w - (cx - x) - 16 });
     if (o.sub) this.text(o.sub, cx, cy + size * 0.6, { size: size * 0.72, weight: 500, color: tone === 'ghost' ? T.ink3 : 'rgba(255,255,255,0.85)', maxW: w - (cx - x) - 16 });
     c.restore();

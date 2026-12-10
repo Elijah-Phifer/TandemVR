@@ -108,6 +108,11 @@ class VrApp {
       recenter: () => { this.rig.recenter(); withInput('pointer', () => logEvent('vr_recenter', {})); },
       togglePanels: () => { vrPrefs.panelsOn = !vrPrefs.panelsOn; saveVrPrefs(); this.applyPanelVisibility(); },
       exit: () => exitXR(),
+      tour: () => {
+        const s = useApp.getState();
+        if (s.mode !== 'demo' || s.tour || this.tour.active || this.pair) return null;
+        return () => { useApp.getState().set({ tour: { step: 0, required: false, vr: true } }); this.tour.start(this.tourCtx()); this.wrist.pinned = false; };
+      },
       height: (d) => { this.rig.adjustHeight(d); vrPrefs.heightAdj = this.rig.heightAdj; saveVrPrefs(); },
       seated: () => { vrPrefs.seated = !vrPrefs.seated; saveVrPrefs(); this.rig.setSeated(vrPrefs.seated); },
       dominant: () => { vrPrefs.dominant = vrPrefs.dominant === 'right' ? 'left' : 'right'; saveVrPrefs(); },
@@ -153,7 +158,9 @@ class VrApp {
     if (st.mode === 'demo' && !vrTaskOk(st.taskId)) this.pickTask(vrDemoTasks()[0]);
     // study: the VR tour; pair conditions join their partner
     const vr = st.study?.vr;
-    if (st.tour?.vr) this.tour.start({ grabbing: false, agentOn: agentMode() !== 'off', voiceOn: this.voiceOn() });
+    // a desktop demo tour carries on in VR, from the start (its steps point at desktop buttons)
+    if (st.tour && !st.tour.vr && st.mode === 'demo') st.set({ tour: { ...st.tour, step: 0, vr: true } });
+    if (useApp.getState().tour?.vr) this.tour.start(this.tourCtx());
     if (vr?.multiUser && st.study && !this.pair) void this.startPair(null, true);
     this.applyPanelVisibility();
   }
@@ -170,8 +177,8 @@ class VrApp {
       p.group.rotation.set(0, pyaw, 0);
     };
     // default layout (SPEC-VR §6), stage coordinates: viewer at the origin, -Z toward the robot
-    place(this.task, -0.95, 1.42, -0.72);
-    place(this.fault, -0.95, 2.0, -0.72);
+    place(this.task, -1.05, 1.42, -0.68);
+    place(this.fault, -1.05, 2.0, -0.68);
     const a = (52 * Math.PI) / 180, R = 1.35;
     place(this.blocks, Math.sin(a) * R, 1.32, -Math.cos(a) * R);
     const b = (96 * Math.PI) / 180;
@@ -301,7 +308,7 @@ class VrApp {
     s3.selectedArm = host.arm();
 
     // handheld pendant + wrist menu ride on the non-dominant hand
-    this.placeHandheld(off, head);
+    this.placeHandheld(off, head, dt);
     // hand guide first: a pointer holding the tool doesn't drive panels
     const busy = this.guide.update(dt, this.pointers);
     // push-to-talk on A / X, wrist menu pin on B / Y
@@ -329,9 +336,40 @@ class VrApp {
     this.updatePresence(dt, head);
   }
 
-  private stagePointFromWorld(p: THREE.Vector3) { return this.rig.toStage(p); }
-  private placeHandheld(off: Pointer | null, head: THREE.Vector3) {
+  /**
+   * Bare hands (SPEC-VR §6, comfort): turn the palm toward your face to bring up the pendant above it, or hold the
+   * back of the hand up to see the menu on it, so nobody has to keep the wrist twisted. Hysteresis and a short
+   * dwell stop it flickering. With controllers the pendant stays on the off hand and the menu shows on the wrist.
+   */
+  private handShow: 'none' | 'pendant' | 'menu' = 'none';
+  private handShowT = 0;
+  private handMode(off: Pointer, head: THREE.Vector3, dt: number): 'none' | 'pendant' | 'menu' {
+    const f = off.palmToward(head);
+    const d = off.palmPos.distanceTo(head);
+    const raised = d < 0.75 && off.palmPos.z > head.z - 0.75;
+    let want: 'none' | 'pendant' | 'menu' = 'none';
+    if (this.handShow === 'pendant' ? f > 0.3 : f > 0.55) want = 'pendant';
+    else if (raised && (this.handShow === 'menu' ? f < -0.3 : f < -0.55)) want = 'menu';
+    if (want === this.handShow) { this.handShowT = 0; return this.handShow; }
+    this.handShowT += dt;
+    if (this.handShowT > (want === 'none' ? 0.25 : 0.15)) { this.handShow = want; this.handShowT = 0; }
+    return this.handShow;
+  }
+  /** Pose a panel at `pos` (world) facing the head, with its top toward `up` (world), in stage coordinates. */
+  private poseFacing(g: THREE.Object3D, pos: THREE.Vector3, head: THREE.Vector3, up: THREE.Vector3) {
+    const z = head.clone().sub(pos).normalize();
+    const y = up.clone().addScaledVector(z, -up.dot(z));
+    if (y.lengthSq() < 1e-4) y.set(0, 0, 1).addScaledVector(z, -z.z);
+    y.normalize();
+    const x = new THREE.Vector3().crossVectors(y, z);
+    const m = new THREE.Matrix4().makeBasis(x, y, z).setPosition(pos);
+    new THREE.Matrix4().copy(this.rig.stage.matrixWorld).invert().multiply(m).decompose(g.position, g.quaternion, g.scale);
+  }
+  private placeHandheld(off: Pointer | null, head: THREE.Vector3, dt = 1 / 72) {
     const pendant = this.pendant.group;
+    const w = this.wrist.group;
+    const hands = off?.kind === 'hand';
+    const mode = hands ? this.handMode(off!, head, dt) : 'none';
     if (vrPrefs.pendantOnTable || !off) {
       if (!vrPrefs.pendantOnTable && !off) { pendant.visible = false; }
       else {
@@ -340,28 +378,27 @@ class VrApp {
         if (saved) { pendant.position.set(saved[0], saved[1], saved[2]); pendant.rotation.set(-1.0, saved[3], 0); }
         else { pendant.position.set(-0.35, 0.95, -0.55); pendant.rotation.set(-1.0, 0.35, 0); }
       }
+    } else if (hands) {
+      // palm up toward the face: the pendant floats just above the palm, its top toward the fingers
+      pendant.visible = vrPrefs.panelsOn && mode === 'pendant';
+      if (pendant.visible) this.poseFacing(pendant, off!.palmPos.clone().addScaledVector(off!.palmNormal, 0.06).addScaledVector(off!.handFwd, 0.1), head, off!.handFwd);
     } else {
       pendant.visible = vrPrefs.panelsOn;
-      // tablet held in the hand: a little above and in front of the grip, tilted toward the face
+      // tablet held in the controller: a little above and in front of the grip, tilted toward the face
       const m = off.gripMatrix.clone().multiply(new THREE.Matrix4().compose(
-        off.kind === 'hand' ? new THREE.Vector3(0, 0.03, -0.12) : new THREE.Vector3(off.hand === 'left' ? 0.03 : -0.03, 0.07, -0.13),
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(off.kind === 'hand' ? -Math.PI / 2 : -0.75, 0, 0)), new THREE.Vector3(1, 1, 1)));
-      const local = new THREE.Matrix4().copy(this.rig.stage.matrixWorld).invert().multiply(m);
-      local.decompose(pendant.position, pendant.quaternion, pendant.scale);
+        new THREE.Vector3(off.hand === 'left' ? 0.03 : -0.03, 0.07, -0.13),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.75, 0, 0)), new THREE.Vector3(1, 1, 1)));
+      new THREE.Matrix4().copy(this.rig.stage.matrixWorld).invert().multiply(m).decompose(pendant.position, pendant.quaternion, pendant.scale);
     }
-    // wrist menu: shown when the inside of the wrist faces the head, or pinned in front of the user
-    const w = this.wrist.group;
+    // the menu: pinned in front of the user, on the back of a bare hand, or on the inside of the controller wrist
     if (this.wrist.pinned) { w.visible = true; this.followHead(w, head, 0.6, -0.15, 1, true); }
-    else if (off && off.wristFacing(head)) {
+    else if (hands && mode === 'menu') {
+      w.visible = true;
+      this.poseFacing(w, off!.palmPos.clone().addScaledVector(off!.palmNormal, -0.07), head, off!.handFwd);
+    } else if (!hands && off && off.wristFacing(head)) {
       w.visible = true;
       const pos = off.gripPos.clone().add(new THREE.Vector3().subVectors(head, off.gripPos).normalize().multiplyScalar(0.06)).add(new THREE.Vector3(0, 0, 0.12));
-      const local = this.stagePointFromWorld(pos);
-      w.position.copy(local);
-      const hl = this.stagePointFromWorld(head);
-      w.lookAt(this.rig.stage.localToWorld(hl.clone()));
-      w.position.copy(local);
-      // lookAt on a child of stage: compute in stage space
-      const dir = hl.clone().sub(local); w.rotation.set(0, Math.atan2(dir.x, dir.z), 0); w.rotateX(-Math.atan2(dir.y, Math.hypot(dir.x, dir.z)));
+      this.poseFacing(w, pos, head, new THREE.Vector3(0, 0, 1));
     } else w.visible = false;
   }
   /** Keep a group in front of the head, lagging a little (toasts, pinned menu). */
@@ -568,6 +605,7 @@ class VrApp {
     const partner = this.pair ? [...this.pair.presence.values()][0] : null;
     const look = state === 'thinking' && host.sim ? new THREE.Vector3().fromArray(host.sim.tcpWorld(host.arm()), 12) : this.lastSpeaker === 'partner' && partner ? new THREE.Vector3(partner.head[0], partner.head[1], partner.head[2]) : head;
     av.lookAt(look);
+    av.face(head);
     av.setCaption(this.speaker.caption);
     av.update(dt, this.speaker.sample());
   }
@@ -608,6 +646,7 @@ class VrApp {
     this.chat.group.visible = on && agentMode() !== 'off';
     if (!on) this.code.group.visible = false;
   }
+  private tourCtx() { return { grabbing: false, agentOn: agentMode() !== 'off', voiceOn: this.voiceOn() }; }
   private releaseAll() { this.guide.release(); if (this.ptt.on) void this.ptt.stop(); }
 
   private end() {
@@ -621,6 +660,8 @@ class VrApp {
     this.speaker.stop();
     this.ptt.dispose();
     for (const u of this.unsub) u();
+    // leaving VR mid demo tour ends it (the real task comes back); the required study tour carries on
+    if (this.tour.active && !useApp.getState().tour?.required) this.tour.finish(false);
     this.tour.dispose();
     for (const p of this.panels) p.dispose();
     this.keyboard.dispose();

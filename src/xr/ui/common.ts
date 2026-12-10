@@ -25,10 +25,10 @@ export const runKey = () => { const s = useApp.getState(); return `${s.runState}
 export function runKeys(d: Draw, prefix: string, x: number, y: number, w: number, h: number, input: InputTag, opts: { reset?: boolean } = {}) {
   const s = useApp.getState();
   const idle = s.runState === 'idle';
-  const n = opts.reset ? 5 : 4;
+  const n = opts.reset ? 4 : 3;
   const gap = 14;
   const stopW = h * 1.5;
-  const bw = (w - stopW - gap * n) / (n);
+  const bw = (w - stopW - gap * n) / n;
   let cx = x;
   if (idle) d.button(`${prefix}run`, cx, y, bw, h, 'Run', { tone: 'leaf', icon: 'play', click: () => act({ k: 'run' }, input) });
   else if (s.runState === 'paused') d.button(`${prefix}resume`, cx, y, bw, h, 'Resume', { tone: 'leaf', icon: 'play', click: () => act({ k: 'resume' }, input) });

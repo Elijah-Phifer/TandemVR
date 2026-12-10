@@ -102,10 +102,12 @@ export class VrTour {
       else if (performance.now() > this.advanceAt) this.next();
     }
   }
-  finish() {
+  /** End the tour: completed, or skipped / left VR (demo tours only; the study tour is required). */
+  finish(completed = true) {
+    if (!this.active) return;
     this.active = false;
     this.unsub?.();
-    endTour(true);
+    endTour(completed);
     this.panel.group.visible = false;
   }
   dispose() { this.unsub?.(); }
@@ -126,6 +128,7 @@ class TourPanel extends Panel {
       d.text(this.tour.satisfied() ? 'Done!' : 'Waiting for you...', 40, by + 32, { size: 24, weight: 650, color: this.tour.satisfied() ? T.leaf : T.ink3 });
       if (st.helper) d.button('tour-helper', d.W - 560, by, 280, 64, st.helper.label, { size: 22, click: () => st.helper!.run() });
     } else d.button('tour-next', d.W - 260, by, 220, 64, this.tour.index === VR_TOUR.length - 1 || st.id === 'done' ? 'Finish' : 'Next', { tone: 'aqua', icon: 'go', size: 26, click: () => this.tour.next() });
+    if (!useApp.getState().tour?.required) d.button('tour-skip', 40, 30, 200, 56, 'Skip tour', { size: 22, click: () => this.tour.finish(false) });
     if (this.tour.index > 0 && !st.waitFor) d.button('tour-back', d.W - 480, by, 200, 64, 'Back', { icon: 'back', size: 24, click: () => this.tour.go(this.tour.index - 1) });
   }
 }

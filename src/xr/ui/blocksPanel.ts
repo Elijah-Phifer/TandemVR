@@ -1,7 +1,7 @@
 /**
  * VR block editor (SPEC-VR §8.2). Edits the program as steps (the agent's format) through the tree model in
  * `../model.ts`, and writes every change into the shared workspace, so the desktop Blockly view, generated JS,
- * snapshots and logging stay in sync. Large block cards in the Wizard vocabulary, a palette by category,
+ * snapshots and logging stay in sync. Blocks are drawn like desktop Blockly (`blockShapes.ts`), with a toolbox by category,
  * drag-and-drop with a drop indicator (or a gap menu), field editors, undo/redo, a trash zone, run highlighting
  * through the block ids, and the AI partner's proposals as ghost blocks with Accept / Reject.
  */
@@ -9,10 +9,11 @@ import { laneTargets, useApp, type ChatMsg } from '../../store';
 import { host } from '../../simHost';
 import { validateSteps, workspaceJsonToSteps, type Step } from '../../blocks/steps';
 import { Panel, type Draw, type PEvt } from './panel';
+import { B, blockWidth, drawBlock, drawHat, hasElse, isC } from './blockShapes';
 import { T } from './theme';
 import type { IconName } from './icons';
 import { act } from '../actions';
-import { categoryOf, cloneNode, flatten, fromWorkspace, insertAt, labelOf, makeNode, moveNode, nodeAt, removeAt, replaceAt, toSteps, toWorkspace, type Category, type Path, type VNode, type VProgram } from '../model';
+import { cloneNode, flatten, fromWorkspace, insertAt, labelOf, makeNode, moveNode, nodeAt, removeAt, replaceAt, toSteps, toWorkspace, type Category, type Path, type VNode, type VProgram } from '../model';
 import type { InputTag } from '../hooks';
 
 const CATS: { id: Category; label: string; icon: IconName }[] = [
@@ -57,7 +58,7 @@ export class BlocksPanel extends Panel {
   /** Navigator highlight marks on blocks: id → color. */
   marks: () => Record<string, string> = () => ({});
 
-  constructor() { super({ id: 'blocks', title: 'Program', w: 1.3, h: 0.9, curved: 1.35 }); }
+  constructor() { super({ id: 'blocks', title: 'Program', w: 1.5, h: 0.9, curved: 1.35 }); }
 
   private input(e?: PEvt): InputTag { return e?.input ?? 'pointer'; }
   private sync() {
@@ -140,73 +141,92 @@ export class BlocksPanel extends Panel {
       y += 108;
     }
     const ghost = !!(prop?.proposal?.blocksJson && this.showProposal);
-    // palette
+    // toolbox (categories) + flyout (blocks), as in desktop Blockly
     const env = this.env();
-    const px = 30, pw = 330;
-    CATS.forEach((c, i) => d.button(`cat-${c.id}`, px, y + i * 70, pw, 60, c.label, { icon: c.icon, on: this.cat === c.id, align: 'left', size: 24, radius: 20, click: () => { this.cat = c.id; } }));
-    let py = y + CATS.length * 70 + 16;
-    d.text('Drag a block into your program', px, py + 10, { size: 20, color: T.ink3 });
-    py += 30;
-    palette(this.cat, env.targets, env.inputs, env.outputs).forEach((st, i) => {
-      this.blockCard(d, `pal-${this.cat}-${i}`, px, py, pw, 62, st, { palette: true, disabled: locked || ghost });
-      py += 74;
+    const tx = 30, tw = 200, fx = tx + tw + 10, fw = 460, top = y, sh = d.H - y - 30;
+    const c = d.c;
+    d.rr(tx, top, tw, sh, 20); c.fillStyle = '#f3f9ff'; c.fill(); c.lineWidth = 2; c.strokeStyle = T.line; c.stroke();
+    CATS.forEach((ct, i) => {
+      const ry = top + 12 + i * 70, on = this.cat === ct.id, col = T.cat[ct.id];
+      if (on) { d.rr(tx + 8, ry, tw - 16, 60, 14); c.fillStyle = col + '2e'; c.fill(); }
+      c.beginPath(); c.arc(tx + 34, ry + 30, 14, 0, Math.PI * 2); c.fillStyle = col; c.fill();
+      d.text(ct.label, tx + 60, ry + 31, { size: 24, weight: on ? 750 : 600, color: on ? T.ink : T.ink2 });
+      d.hit({ id: `cat-${ct.id}`, x: tx + 8, y: ry, w: tw - 16, h: 60, click: () => { this.cat = ct.id; } });
     });
-    // program stack
-    const sx = px + pw + 30, sw = d.W - sx - 30, top = y, sh = d.H - y - 30;
-    d.rr(sx, top, sw, sh, 24); d.c.fillStyle = 'rgba(26,140,255,0.04)'; d.c.fill(); d.c.lineWidth = 2; d.c.strokeStyle = T.line; d.c.stroke();
+    d.rr(fx, top, fw, sh, 20); c.fillStyle = '#eef6ff'; c.fill(); c.lineWidth = 2; c.strokeStyle = T.line; c.stroke();
+    d.text('Drag a block into your program', fx + 20, top + 28, { size: 20, color: T.ink3 });
+    let py = top + 60;
+    c.save(); c.beginPath(); c.rect(fx, top, fw, sh); c.clip();
+    palette(this.cat, env.targets, env.inputs, env.outputs).forEach((st, i) => {
+      const bw = blockWidth(c, st), sc = Math.max(0.72, Math.min(1, (fw - 40) / bw));
+      const bh = isC(st) ? B.rowH + B.emptyMouth + (hasElse(st) ? B.elseRow + B.emptyMouth : 0) + B.foot : B.rowH;
+      c.save(); c.translate(fx + 20, py); c.scale(sc, sc);
+      drawBlock(c, 0, 0, st, { hover: this.isHovered(`pal-${this.cat}-${i}`), disabled: locked || ghost });
+      c.restore();
+      this.blockHit(d, `pal-${this.cat}-${i}`, { x: fx + 20, y: py, w: Math.min(bw * sc, fw - 20), h: B.rowH * sc }, st, { palette: true, disabled: locked || ghost });
+      py += (bh + B.notchD) * sc + 20;
+    });
+    c.restore();
+    // workspace: Blockly's dotted grid, the hat block, then the program
+    const sx = fx + fw + 20, sw = d.W - sx - 30;
     const nodes = ghost ? fromWorkspace(prop!.proposal!.blocksJson, workspaceJsonToSteps).nodes : this.prog.nodes;
-    const rows = flatten(nodes);
     const errs = ghost ? [] : validateSteps(toSteps(nodes), env);
     const errAt = new Map<string, string>();
     for (const e of errs) { const m = e.match(/^(steps(?:\[\d+\]|\.do|\.else)*)/); if (m) errAt.set(m[1], e); }
-    const CARD = 68, GAPH = 14, IND = 46;
-    const contentH = 80 + rows.length * (CARD + GAPH) + nodes.length * 0 + 200;
+    const nodeH = (n: VNode): number => (n.do ? B.rowH + listH(n.do) + (hasElse(n.step) ? B.elseRow + listH(n.else ?? []) : 0) + B.foot : B.rowH);
+    const listH = (l: VNode[]): number => Math.max(B.emptyMouth, l.reduce((a, n) => a + nodeH(n), 0));
+    const contentH = 60 + B.rowH + listH(nodes) + 320;
     this.gaps = [];
+    d.rr(sx, top, sw, sh, 20); c.fillStyle = '#f6fbff'; c.fill(); c.lineWidth = 2; c.strokeStyle = T.line; c.stroke();
     d.scrollArea('stack', sx, top, sw, sh, contentH, (t) => {
-      let cy = t + 16;
-      // hat
-      d.rr(sx + 20, cy, 360, 60, 22);
-      d.c.fillStyle = T.cat.start; d.c.fill();
-      d.icon('play', sx + 36, cy + 16, 28, '#fff');
-      d.text('When Run is pressed', sx + 76, cy + 30, { size: 25, weight: 700, color: '#fff' });
-      cy += 72;
+      c.fillStyle = '#dbe8f5';
+      const off = ((t - top) % 40 + 40) % 40;
+      for (let gy = top + off; gy < top + sh; gy += 40) for (let gx = sx + 20; gx < sx + sw; gx += 40) { c.beginPath(); c.arc(gx, gy, 2.4, 0, Math.PI * 2); c.fill(); }
+      const x0 = sx + 70;
+      let cy = t + 44;
+      drawHat(c, x0, cy);
+      cy += B.rowH;
       const highlight = s.highlight.blockId, faultId = s.fault?.blockId;
       const marks = this.marks();
-      const addGap = (path: Path, depth: number) => { this.gaps.push({ path, x: sx + 20 + depth * IND, y: cy - GAPH / 2, w: sw - 60 - depth * IND }); };
-      const drawList = (list: VNode[], base: Path, depth: number) => {
+      const addGap = (path: Path, x: number) => { this.gaps.push({ path, x, y: cy, w: Math.min(360, sx + sw - x - 20) }); };
+      const drawList = (list: VNode[], base: Path, x: number) => {
         list.forEach((n, i) => {
           const path = [...base, i];
-          addGap(path, depth);
+          addGap(path, x);
           const id = `node:${pathStr(path)}`;
           const lock = this.lockOf(n.id);
-          this.blockCard(d, id, sx + 20 + depth * IND, cy, Math.min(sw - 60 - depth * IND, 760), CARD - 6, n.step, {
-            selected: samePath(this.selected, path) && !ghost, running: n.id === highlight, fault: n.id === faultId, ghost,
-            error: errAt.get(pathStr(path)), lock, mark: marks[n.id], disabled: locked || ghost || (!!lock && !lock.mine), path,
-          });
-          cy += CARD + GAPH - 6;
+          const look = { selected: samePath(this.selected, path) && !ghost, running: n.id === highlight, fault: n.id === faultId, ghost, hover: this.isHovered(id) };
+          const mouths = n.do ? [listH(n.do), listH(n.else ?? [])] : [];
+          const top0 = cy;
+          const { w, h } = drawBlock(c, x, cy, n.step, look, mouths);
+          const disabled = locked || ghost || (!!lock && !lock.mine);
+          this.blockHit(d, id, { x, y: top0, w, h: B.rowH }, n.step, { disabled, path });
+          if (n.do) this.blockHit(d, `${id}:foot`, { x, y: top0 + h - B.foot, w, h: B.foot }, n.step, { disabled, path });
+          const err = errAt.get(pathStr(path));
+          if (err) { c.beginPath(); c.arc(x + w - 18, top0 + 16, 10, 0, Math.PI * 2); c.fillStyle = T.rose; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 3; c.stroke(); }
+          if (lock && !lock.mine) { d.rr(x - 12, top0, 7, h, 3); c.fillStyle = lock.color; c.fill(); }
+          if (marks[n.id]) { d.rr(x - 10, top0 - 8, w + 20, B.rowH + 16, 22); c.lineWidth = 5; c.strokeStyle = marks[n.id]; c.setLineDash([14, 8]); c.stroke(); c.setLineDash([]); }
           if (n.do) {
-            drawList(n.do, [...path, 'do'], depth + 1);
-            if (!n.do.length) { addGap([...path, 'do', 0], depth + 1); d.text('(drop blocks here)', sx + 40 + (depth + 1) * IND, cy + 14, { size: 20, color: T.ink3 }); cy += 34; }
-            if ('ifInput' in n.step || 'ifHolding' in n.step) {
-              d.text('Otherwise', sx + 30 + depth * IND, cy + 16, { size: 22, weight: 700, color: T.cat[categoryOf(n.step)] });
-              cy += 36;
-              drawList(n.else ?? [], [...path, 'else'], depth + 1);
-              if (!(n.else ?? []).length) { addGap([...path, 'else', 0], depth + 1); cy += 26; }
+            cy = top0 + B.rowH;
+            if (n.do.length) drawList(n.do, [...path, 'do'], x + B.arm);
+            else addGap([...path, 'do', 0], x + B.arm);
+            if (hasElse(n.step)) {
+              cy = top0 + B.rowH + mouths[0] + B.elseRow;
+              if ((n.else ?? []).length) drawList(n.else!, [...path, 'else'], x + B.arm);
+              else addGap([...path, 'else', 0], x + B.arm);
             }
-            // C-block foot
-            d.rr(sx + 20 + depth * IND, cy - 4, 120, 14, 7); d.c.fillStyle = T.cat[categoryOf(n.step)]; d.c.fill();
-            cy += 18;
           }
+          cy = top0 + h;
         });
-        addGap([...base, list.length], depth);
+        if (list.length) addGap([...base, list.length], x);
       };
-      drawList(nodes, [], 0);
-      if (!nodes.length) d.text('Drag blocks here from the palette, or point at the + to add one.', sx + 30, cy + 30, { size: 23, color: T.ink3 });
-      // drop indicator / + buttons on gaps
+      if (nodes.length) drawList(nodes, [], x0);
+      else { addGap([0], x0); d.text('Drag blocks from the left and snap them under "When Run is pressed".', x0, cy + 60, { size: 23, color: T.ink3 }); }
+      // drop indicator / + buttons on the joints
       const g = this.drag && this.drag.kind === 'move' && !this.drag.started ? null : this.nearestGap();
-      if (this.drag && g) { d.rr(g.x, g.y - 4, g.w, 8, 4); d.c.fillStyle = T.aqua; d.c.fill(); }
+      if (this.drag && g) { d.rr(g.x, g.y - 5, g.w, 10, 5); c.fillStyle = T.aqua; c.fill(); }
       if (!this.drag && !locked && !ghost && this.selected === null) {
-        for (const gp of this.gaps) d.iconButton(`gap:${pathStr(gp.path)}`, gp.x - 4, gp.y - 16, 32, 'plus', { tone: 'ghost', tip: 'Add a block here', click: () => { this.menu = { kind: 'gap', path: gp.path }; } });
+        for (const gp of this.gaps) d.iconButton(`gap:${pathStr(gp.path)}`, gp.x - 46, gp.y - 16, 32, 'plus', { tone: 'ghost', tip: 'Add a block here', click: () => { this.menu = { kind: 'gap', path: gp.path }; } });
       }
     });
     // field editor for the selected block
@@ -222,7 +242,7 @@ export class BlocksPanel extends Panel {
     if (this.drag && (this.drag.kind === 'new' || this.drag.started)) {
       const st = this.drag.kind === 'new' ? this.drag.step : this.drag.node.step;
       d.c.save(); d.c.globalAlpha = 0.85;
-      this.blockCard(d, '__dragging', this.drag.x - 150, this.drag.y - 30, 520, 62, st, { noHit: true });
+      drawBlock(d.c, this.drag.x - 60, this.drag.y - 30, st);
       d.c.restore();
     }
     if (this.menu) this.paintMenu(d);
@@ -243,38 +263,16 @@ export class BlocksPanel extends Panel {
   }
   private overTrash() { return !!this.drag && this.drag.x > this.W - 230 && this.drag.y > this.H - 140; }
 
-  private blockCard(d: Draw, id: string, x: number, y: number, w: number, h: number, st: Step, o: { palette?: boolean; selected?: boolean; running?: boolean; fault?: boolean; ghost?: boolean; error?: string; disabled?: boolean; noHit?: boolean; path?: Path; lock?: { color: string; mine: boolean } | null; mark?: string }) {
-    const c = d.c;
-    const color = 'raw' in st ? T.slate : T.cat[categoryOf(st)];
-    c.save();
-    if (o.ghost) c.globalAlpha = 0.55;
-    if (o.running || o.fault) {
-      c.shadowColor = o.fault ? T.rose : '#ffe066'; c.shadowBlur = 30;
-    }
-    d.rr(x, y, w, h, 18);
-    const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, color); g.addColorStop(1, color + 'cc');
-    c.fillStyle = g; c.fill();
-    c.shadowBlur = 0;
-    c.lineWidth = o.selected || o.running || o.fault ? 6 : d.p.isHovered(id) ? 5 : 2;
-    c.strokeStyle = o.fault ? T.rose : o.running ? '#ffe066' : o.selected ? T.ink : d.p.isHovered(id) ? '#ffffff' : 'rgba(0,0,0,0.12)';
-    if (o.ghost) { c.setLineDash([10, 8]); c.strokeStyle = T.violet; c.lineWidth = 4; }
-    c.stroke();
-    c.setLineDash([]);
-    d.rr(x + 4, y + 3, w - 8, h * 0.4, 14); c.fillStyle = 'rgba(255,255,255,0.18)'; c.fill();
-    c.restore();
-    d.text(labelOf(st), x + 22, y + h / 2, { size: 25, weight: 650, color: '#ffffff', maxW: w - 44 });
-    if (o.error) { c.beginPath(); c.arc(x + w - 20, y + 18, 9, 0, Math.PI * 2); c.fillStyle = T.rose; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 3; c.stroke(); }
-    if (o.lock && !o.lock.mine) { d.rr(x - 8, y - 4, 6, h + 8, 3); c.fillStyle = o.lock.color; c.fill(); }
-    if (o.mark) { d.rr(x - 10, y - 8, w + 20, h + 16, 24); c.lineWidth = 5; c.strokeStyle = o.mark; c.setLineDash([14, 8]); c.stroke(); c.setLineDash([]); }
-    if (o.noHit) return;
+  /** Make a block grabbable: palette blocks start a new drag; program blocks select (tap) or move (drag). */
+  private blockHit(d: Draw, id: string, r: { x: number; y: number; w: number; h: number }, st: Step, o: { palette?: boolean; disabled?: boolean; path?: Path }) {
     if (o.palette) {
-      d.hit({ id, x, y, w, h, disabled: o.disabled,
+      d.hit({ id, ...r, disabled: o.disabled,
         press: (e) => { this.drag = { kind: 'new', step: structuredClone(st), x: e.x, y: e.y }; },
         drag: (e) => { if (this.drag) { this.drag.x = e.x; this.drag.y = e.y; } },
         release: (e) => this.drop(e) });
     } else if (o.path) {
       const path = o.path;
-      d.hit({ id, x, y, w, h, disabled: o.disabled,
+      d.hit({ id, ...r, disabled: o.disabled,
         press: (e) => { const n = nodeAt(this.prog.nodes, path); if (n) this.drag = { kind: 'move', path, node: n, x: e.x, y: e.y, started: false, sx: e.x, sy: e.y }; },
         drag: (e) => { const dr = this.drag; if (dr?.kind === 'move') { dr.x = e.x; dr.y = e.y; if (!dr.started && Math.hypot(e.x - dr.sx, e.y - dr.sy) > 24) dr.started = true; } },
         release: (e, inside) => {

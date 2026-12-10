@@ -42,3 +42,19 @@ test('grab the tool to hand-guide the arm, teach with the other trigger', async 
   await frames(page, 4);
   expect(errors).toEqual([]);
 });
+
+test('demo: start the guided tour from the VR menu, skip it, and get the task back', async ({ page }) => {
+  await clearStorage(page);
+  const errors = await enterVr(page, '/?demo=factory-pick-one');
+  await page.evaluate(async () => { const a = await (window as unknown as { __tandemXR: { app(): Promise<{ wrist: { pinned: boolean } }> } }).__tandemXR.app(); a.wrist.pinned = true; });
+  await frames(page, 6);
+  await xr(page, 'hand', 'left', -0.3, 0.8, -0.2); // lower the pendant hand out of the way
+  await frames(page, 4);
+  await press(page, 'wrist', 'wr-tour');
+  await expect.poll(() => app<string>(page, `const s = T.useApp.getState(); return s.tour?.vr ? s.taskId : '';`)).toBe('tour-practice');
+  await expect.poll(() => page.evaluate(async () => (await (window as unknown as { __tandemXR: { app(): Promise<{ tour: { active: boolean } }> } }).__tandemXR.app()).tour.active)).toBe(true);
+  await frames(page, 6);
+  await press(page, 'tour', 'tour-skip');
+  await expect.poll(() => app<string>(page, `const s = T.useApp.getState(); return s.tour ? 'tour' : s.taskId;`)).toBe('factory-pick-one');
+  expect(errors).toEqual([]);
+});

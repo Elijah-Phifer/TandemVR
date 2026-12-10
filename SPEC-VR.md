@@ -14,10 +14,13 @@
 | Event fields (§11.2) | `input`, `via`, `speaker`, `pairId` | Stored top-level on each event (not in `data`), plus `participantId` in pairs and `vrPrompt` on VR agent events. |
 | STOP in `driverNavigator` (§10.3) | Driver runs | Either person may press STOP at any time; Run, edits and jogging stay with the driver. |
 | Transcription request (§9.2) | Multipart upload | The client sends the raw audio body (`Content-Type: audio/webm` or `audio/mp4`); the proxy builds the upstream multipart request and chooses the models (`config/llm.voice`). Audio quotas are counted in estimated seconds (`limits.*.audioSeconds`, `demoDailyAudioSeconds`). |
-| VR tour (§11.3) | VR version of the tour | `src/xr/tour/` reuses upstream's practice task, snapshot and `endTour()`; the store's `tour.vr` hides the desktop overlay. |
+| VR tour (§11.3) | VR version of the tour | `src/xr/tour/` reuses upstream's practice task, snapshot and `endTour()`; the store's `tour.vr` hides the desktop overlay. In the demo it is offered from the wrist menu (Guided tour) and can be skipped; a desktop demo tour carries on in VR from step 1, and leaving VR ends a demo tour. |
 | Pair transport without Firebase | — | A BroadcastChannel transport joins two tabs of one browser, for development and E2E tests. |
 | Pair study codes (Q9) | Two linked codes | `CODE-A` / `CODE-B` sharing a `pairId` (`pair-CODE`); `redeemCode` records both members in Firestore `vrSessions/{pairId}`. Study pairs meet in a room derived from the pair id, so nobody types a code. |
-| Avatar art (V7) | Modeled from the author's reference image | A placeholder original low-poly character (`src/xr/avatar/`) until `public/avatar/reference.png` exists. |
+| Avatar art (V7) | Modeled from the author's reference image | An original floating robot in the reference's style (`reference/`): glossy white egg body, a separate head with a black visor and glowing eyes, paddle arms, Tandem's blue seam and chest light. It is not a copy of the character in the reference. It always turns to face the user; its eyes glance at what it is thinking about. |
+| Handheld pendant, bare hands (§6) | Pendant on the off hand, menu on the inside of the wrist | Bare hands: the pendant appears above the off-hand palm when it is turned toward the face, and the menu appears on the back of the raised hand, so nobody keeps a wrist twisted. Controllers are unchanged. |
+| VR block editor look (§8.2) | Large block cards | Drawn like desktop Blockly's zelos renderer (`src/xr/ui/blockShapes.ts`): notched blocks, C-shaped loops and ifs, a hat block, the desktop icons, wording and field pills, a toolbox with category swatches, a flyout and a dotted workspace. |
+| Task progress (§8.4) | Level picker | The task panel has the desktop top bar's tracker: numbered bubbles (current blue, finished green); demo levels can be tapped to jump. |
 | Upstream sync (§17.3) | Optional weekly PR | `.github/workflows/upstream-sync.yml` opens an issue listing new upstream commits; merging stays manual. |
 | `SPEC.md` | — | Left untouched to keep the upstream diff small; VR decisions live here. |
 

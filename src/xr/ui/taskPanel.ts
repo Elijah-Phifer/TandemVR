@@ -18,12 +18,12 @@ export class TaskPanel extends Panel {
   private hintTask = '';
   /** Demo: jump to a level. Set by the VR app (it reloads the task the same way the top bar does). */
   onPickTask: (id: string) => void = () => undefined;
-  constructor() { super({ id: 'task', title: 'Task', w: 0.66, h: 0.86 }); }
+  constructor() { super({ id: 'task', title: 'Task', w: 0.92, h: 0.96 }); }
 
   key() {
     const s = useApp.getState();
     const g = s.grades[s.taskId];
-    return [s.taskId, s.taskIndex, runKey(), g?.at, s.passed[s.taskId], s.timeLeftSec, s.console.length, s.console[s.console.length - 1]?.id, this.hint, s.mode, !!s.tour].join('|');
+    return [s.taskId, s.taskIndex, runKey(), g?.at, JSON.stringify(s.passed), s.timeLeftSec, s.console.length, s.console[s.console.length - 1]?.id, this.hint, s.mode, !!s.tour].join('|');
   }
   protected paint(d: Draw) {
     const s = useApp.getState();
@@ -35,6 +35,9 @@ export class TaskPanel extends Panel {
     });
     if (!task) return;
     const W = d.W, pad = 40;
+    // progress tracker, as on the desktop top bar: current = blue, finished = green with a check
+    const seq = s.mode === 'study' && s.study ? s.study.taskSequence : vrDemoTasks();
+    y = this.tracker(d, seq, s.taskId, s.passed, s.mode === 'demo' ? (id) => this.onPickTask(id) : null, pad, y + 4, W - pad * 2, s.mode === 'study' && !!s.tour);
     d.text(task.title, pad, y + 26, { size: 38, weight: 750, maxW: W - pad * 2 });
     y += 62;
     // brief (scrolls)
@@ -92,13 +95,48 @@ export class TaskPanel extends Panel {
       d.iconButton('next-level', W - pad - 64, y, 64, 'right', { tone: s.passed[s.taskId] ? 'leaf' : 'ghost', disabled: i < 0 || i >= levels.length - 1, click: () => this.onPickTask(levels[i + 1]) });
     }
   }
+  /** Numbered bubbles joined by a track; returns the y below it. `pick` makes them tappable (demo levels). */
+  private tracker(d: Draw, ids: string[], current: string, passed: Record<string, boolean>, pick: ((id: string) => void) | null, x: number, y: number, w: number, touring: boolean): number {
+    if (!ids.length) return y;
+    const c = d.c;
+    const r = 22, rc = 27, cy = y + 34;
+    const step = Math.min(84, (w - rc * 2) / Math.max(1, ids.length - 1));
+    const x0 = x + rc;
+    // track
+    for (let i = 0; i < ids.length - 1; i++) {
+      const a = x0 + i * step, b = a + step;
+      d.rr(a, cy - 3, b - a, 6, 3); c.fillStyle = passed[ids[i]] ? T.leaf : 'rgba(16,64,128,0.14)'; c.fill();
+    }
+    ids.forEach((id, i) => {
+      const bx = x0 + i * step, cur = id === current && !touring, done = !!passed[id];
+      const rr = cur ? rc : r;
+      const [hi, lo] = cur ? [T.aquaHi, T.aqua] : done ? [T.leafHi, T.leaf] : ['#ffffff', '#e3eefa'];
+      c.save();
+      c.shadowColor = 'rgba(9,45,99,0.25)'; c.shadowBlur = 8; c.shadowOffsetY = 2;
+      c.beginPath(); c.arc(bx, cy, rr, 0, Math.PI * 2);
+      const g = c.createLinearGradient(0, cy - rr, 0, cy + rr); g.addColorStop(0, hi); g.addColorStop(1, lo); c.fillStyle = g; c.fill();
+      c.restore();
+      c.lineWidth = cur ? 4 : 2; c.strokeStyle = cur ? 'rgba(0,90,180,0.5)' : done ? 'rgba(10,110,35,0.45)' : T.lineStrong; c.beginPath(); c.arc(bx, cy, rr, 0, Math.PI * 2); c.stroke();
+      // gloss
+      c.beginPath(); c.ellipse(bx, cy - rr * 0.45, rr * 0.62, rr * 0.36, 0, 0, Math.PI * 2); c.fillStyle = 'rgba(255,255,255,0.45)'; c.fill();
+      if (done && !cur) d.icon('check', bx - 12, cy - 12, 24, '#fff');
+      else d.text(String(i + 1), bx, cy + 1, { size: cur ? 26 : 22, weight: 750, color: cur || done ? '#fff' : T.ink2, align: 'center' });
+      if (pick && id !== current) d.hit({ id: `lvl-${i}`, x: bx - rr - 4, y: cy - rr - 4, w: rr * 2 + 8, h: rr * 2 + 8, click: () => pick(id) });
+    });
+    const doneN = ids.filter((id) => passed[id]).length;
+    const label = touring ? 'Guided tour, before task 1' : `${doneN} of ${ids.length} done`;
+    const lx = x0 + (ids.length - 1) * step + rc + 20;
+    if (lx < x + w - 60) d.text(label, lx, cy, { size: 22, weight: 650, color: T.ink3, maxW: x + w - lx });
+    else d.text(label, x, cy + 44, { size: 22, weight: 650, color: T.ink3 });
+    return y + (lx < x + w - 60 ? 76 : 100);
+  }
 }
 
 /** Fault card (SPEC-VR §8.4): floats above the task panel with the code, a plain explanation, and two actions. */
 export class FaultCard extends Panel {
   onHighlight: () => void = () => undefined;
   onAsk: (() => void) | null = null;
-  constructor() { super({ id: 'fault', title: 'Protective stop', w: 0.66, h: 0.3, movable: false, closable: true }); }
+  constructor() { super({ id: 'fault', title: 'Protective stop', w: 0.92, h: 0.3, movable: false, closable: true }); }
   key() { const f = useApp.getState().fault; return f ? `${f.code}|${f.message}|${f.line}|${!!this.onAsk}` : ''; }
   protected paint(d: Draw) {
     const f = useApp.getState().fault;

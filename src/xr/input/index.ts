@@ -23,6 +23,11 @@ export class Pointer implements PointerLike {
   readonly origin = new THREE.Vector3();
   readonly dir = new THREE.Vector3(0, 0, -1);
   readonly gripMatrix = new THREE.Matrix4();
+  /** Bare hands: the palm's center and the direction out of the palm (world). */
+  readonly palmPos = new THREE.Vector3();
+  readonly palmNormal = new THREE.Vector3(0, 0, 1);
+  /** Bare hands: wrist → fingers direction (world), for orienting what the hand shows. */
+  readonly handFwd = new THREE.Vector3(0, 1, 0);
   readonly gripPos = new THREE.Vector3();
   /** Fingertip (hands) or a point just ahead of the controller, for poking panels. */
   tip: THREE.Vector3 | null = null;
@@ -84,7 +89,15 @@ export class Pointer implements PointerLike {
     if (this.kind === 'hand') {
       const joints = (this.handObj as unknown as { joints: Record<string, THREE.Object3D | undefined> }).joints ?? {};
       const wrist = joints.wrist, index = joints['index-finger-tip'], thumb = joints['thumb-tip'];
-      if (wrist) { wrist.updateMatrixWorld(true); this.gripMatrix.copy(wrist.matrixWorld); }
+      if (wrist) {
+        wrist.updateMatrixWorld(true); this.gripMatrix.copy(wrist.matrixWorld);
+        // WebXR joint frames: -Y points out of the palm; -Z points along the hand toward the fingers
+        this.palmNormal.set(0, -1, 0).transformDirection(wrist.matrixWorld);
+        this.handFwd.set(0, 0, -1).transformDirection(wrist.matrixWorld);
+        const mid = joints['middle-finger-metacarpal'];
+        if (mid) { mid.updateMatrixWorld(true); this.palmPos.setFromMatrixPosition(mid.matrixWorld); }
+        else this.palmPos.setFromMatrixPosition(wrist.matrixWorld);
+      }
       if (index) { index.updateMatrixWorld(true); this.tip = new THREE.Vector3().setFromMatrixPosition(index.matrixWorld); }
       // the grab point for hands is between thumb and index (where a pinch closes)
       if (index && thumb) {
@@ -129,6 +142,13 @@ export class Pointer implements PointerLike {
       if (new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).distanceTo(pp) < 0.065) curled++;
     }
     return curled >= 4;
+  }
+  /**
+   * Bare hands: how the hand is turned relative to the head. +1 = palm toward the face, -1 = back of the hand toward
+   * the face (a relaxed, palm-down hand held in view). Only meaningful for `kind === 'hand'`.
+   */
+  palmToward(head: THREE.Vector3): number {
+    return this.palmNormal.dot(head.clone().sub(this.palmPos).normalize());
   }
   /** Is the inside of the wrist turned toward `head` (for the wrist menu)? */
   wristFacing(head: THREE.Vector3): boolean {

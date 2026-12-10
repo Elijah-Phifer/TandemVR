@@ -23,12 +23,14 @@ export interface WristActions {
   swap(): void;
   takeOver(): void;
   mic(): { on: boolean; level: number };
+  /** Demo only: start the guided tour (null when not offered). */
+  tour(): (() => void) | null;
 }
 
 export class WristMenu extends Panel {
   pinned = false;
   private page: 'main' | 'settings' | 'pair' = 'main';
-  constructor(private a: WristActions) { super({ id: 'wrist', title: 'Menu', w: 0.24, h: 0.3, ppm: 2400, movable: false }); }
+  constructor(private a: WristActions) { super({ id: 'wrist', title: 'Menu', w: 0.24, h: 0.33, ppm: 2400, movable: false }); }
   key() { const p = this.a.pairInfo(); const m = this.a.mic(); return `${this.page}|${JSON.stringify(vrPrefs)}|${JSON.stringify(p)}|${m.on}|${this.pinned}`; }
   tick() { return this.a.mic().on; }
   protected paint(d: Draw) {
@@ -47,6 +49,8 @@ export class WristMenu extends Panel {
     if (this.page === 'main') {
       b('wr-recenter', 'Recenter', 'recenter', () => this.a.recenter());
       b('wr-panels', vrPrefs.panelsOn ? 'Hide panels' : 'Show panels', 'blocks', () => this.a.togglePanels());
+      const tour = this.a.tour();
+      if (tour) b('wr-tour', 'Guided tour', 'info', tour, { tone: 'aqua' });
       b('wr-pair', 'Pair session', 'users', () => { this.page = 'pair'; });
       b('wr-settings', 'Settings', 'gear', () => { this.page = 'settings'; });
       b('wr-pin', this.pinned ? 'Unpin menu' : 'Pin menu open', 'pin', () => { this.pinned = !this.pinned; }, { on: this.pinned });

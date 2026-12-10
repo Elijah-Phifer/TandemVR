@@ -18,6 +18,8 @@ ui-debug.log*
 .firebase/
 refs/
 
+reference/
+
 # Service-account keys and participant codes: never commit
 keys/
 *-firebase-adminsdk-*.json

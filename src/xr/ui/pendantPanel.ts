@@ -33,7 +33,7 @@ export class PendantPanel extends Panel {
   onRename: (name: string) => void = () => undefined;
   onOpenBlocks: () => void = () => undefined;
   onPlacementChange: () => void = () => undefined;
-  constructor() { super({ id: 'pendant', title: 'Pendant', w: 0.3, h: 0.44, ppm: 2600, movable: false }); }
+  constructor() { super({ id: 'pendant', title: 'Pendant', w: 0.42, h: 0.46, ppm: 2400, movable: false }); }
 
   key() {
     const s = useApp.getState();
