@@ -43,18 +43,28 @@ export class PushToTalk {
   private analyser: AnalyserNode | null = null;
   private buf = new Uint8Array(512);
   private startedAt = 0;
+  /**
+   * The microphone, opened on the 2D page before VR (`../permissions.ts`). Push-to-talk never asks for it itself:
+   * a permission prompt would throw the user out of the headset view.
+   */
+  source: () => MediaStream | null = () => null;
+  /** Unmute / mute the kept stream around a recording. */
+  setLive: (on: boolean) => void = () => undefined;
   async start(): Promise<void> {
     if (this.on || this.busy) return;
     this.on = true;
     try {
-      if (!this.stream) {
-        this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const stream = this.source();
+      if (!stream) throw Object.assign(new Error('The microphone was not allowed before VR.'), { code: 'no-mic' });
+      if (stream !== this.stream) {
+        this.stream = stream;
         const src = audioCtx().createMediaStreamSource(this.stream);
         this.analyser = audioCtx().createAnalyser();
         this.analyser.fftSize = 512;
         src.connect(this.analyser);
       }
-      if (!this.on) return; // released while the permission prompt was up
+      if (!this.on) return;
+      this.setLive(true);
       this.chunks = [];
       const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m));
       this.rec = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
@@ -75,6 +85,7 @@ export class PushToTalk {
     if (!rec) return '';
     const held = performance.now() - this.startedAt;
     await new Promise<void>((res) => { rec.onstop = () => res(); rec.stop(); });
+    this.setLive(false);
     if (held < 350 || !this.chunks.length) return '';
     const blob = new Blob(this.chunks, { type: rec.mimeType || 'audio/webm' });
     this.busy = true;
@@ -89,7 +100,8 @@ export class PushToTalk {
     this.level = Math.sqrt(sum / this.buf.length);
     return this.level;
   }
-  dispose() { this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; }
+  /** The stream belongs to `permissions.ts` (closed when VR ends), so this only lets go of it. */
+  dispose() { try { this.rec?.stop(); } catch { /* already stopped */ } this.rec = null; this.stream = null; this.analyser = null; }
 }
 export async function transcribe(blob: Blob): Promise<string> {
   // raw audio bytes: the proxy wraps them for the upstream API and picks the model (SPEC-VR §9.2)

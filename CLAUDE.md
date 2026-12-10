@@ -8,7 +8,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 > - **Panels** are canvas textures (`ui/panel.ts`), not DOM: each panel redraws only when its `key()` changes. The VR block editor (`ui/blocksPanel.ts`) edits a tree model (`model.ts`) over the steps JSON and keeps block ids, so highlighting and round trips work (`tests/unit/xr/roundtrip.test.ts`).
 > - **Every VR action goes through `act(intent, input)`** (`actions.ts`): it tags logged events with `input` and, in a pair session, routes to the host (`multiuser/`). The host applies intents with `applyIntent` (`multiuser/protocol.ts`); roles and locks are pure (`multiuser/roles.ts`).
 > - **Desktop must stay identical to upstream** (SPEC-VR V13): `eventExtras()` and `vrPromptAddendum()` return nothing on desktop, `features.point` is optional, and `tests/unit/xr/desktopInvariance.test.ts` checks it.
-> - **Voice:** `/v1/audio/transcriptions` (raw audio body) and `/v1/audio/speech` on the same `llmProxy` (`functions/src/audio.ts`); the mock LLM serves both. The server picks the models.
+> - **Permissions:** never prompt inside VR. `permissions.ts` `preflight()` runs from the Enter VR click (audio unlock plus microphone); push-to-talk only uses that stream.
+- **Voice:** `/v1/audio/transcriptions` (raw audio body) and `/v1/audio/speech` on the same `llmProxy` (`functions/src/audio.ts`); the mock LLM serves both. The server picks the models.
 > - **Tests:** `tests/unit/xr/`, and `tests/e2e/xr/` with IWER (`?iwer`, `window.__tandemXR`: `widget()` + `aim()` + `button()` to press panel widgets, `toFloor()` + `hand()` to grab the tool).
 
 **Tandem** ("Program cobots, together") is a browser-based cobot programming simulator with an in-browser AI partner and a research study mode. `SPEC.md` is the design source of truth. §0 lists where the v1 build deviates from the original draft, and §20 is the acceptance check. Update SPEC.md when a design decision changes.

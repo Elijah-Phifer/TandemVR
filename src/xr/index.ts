@@ -27,6 +27,7 @@ import { Avatar } from './avatar';
 import { makePointTool } from './avatar/pointTool';
 import { PushToTalk, Speaker, voiceAvailable } from './voice';
 import { VrTour } from './tour';
+import { preflight, micStream, micWasRefused, releaseMic, setMicLive } from './permissions';
 import { PairSession } from './multiuser/session';
 import { act } from './actions';
 import { vrPrefs, saveVrPrefs } from './prefs';
@@ -45,7 +46,11 @@ export async function startXR(): Promise<void> {
   if (!s3 || !host.sim) { toast('Open a task first, then enter VR.', 'bad'); return; }
   starting = true;
   try {
+    // ask for everything the session needs now, on the 2D page: a prompt inside VR would throw the user out
+    const pf = await preflight();
     if (!xr || !(await xr.isSessionSupported('immersive-vr').catch(() => false))) { toast('This browser cannot show VR. Open Tandem in the Meta Quest browser.', 'bad'); return; }
+    if (pf.needsClick) { (await import('./card')).showReadyCard(pf.mic); return; }
+    if (pf.mic === 'refused') toast('Microphone not allowed: voice is off in VR. You can type with the keyboard instead.');
     const session = await xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'layers'] });
     app = new VrApp(s3 as unknown as Scene3DLike);
     await app.begin(session);
@@ -73,7 +78,7 @@ class VrApp {
   toasts = new ToastPanel();
   guide: HandGuide;
   avatar: Avatar | null = null;
-  ptt = new PushToTalk();
+  ptt = Object.assign(new PushToTalk(), { source: micStream, setLive: setMicLive });
   speaker = new Speaker();
   tour = new VrTour();
   pair: PairSession | null = null;
@@ -260,7 +265,11 @@ class VrApp {
       if (via === 'chat' && !this.voiceOn()) { toast('Voice is off for this session: type with the keyboard instead.'); return; }
       this.talkVia = via;
       this.speaker.stop(); // talking over the partner interrupts it
-      try { await this.ptt.start(); } catch { toast('The microphone is not available. Allow it in the browser settings.', 'bad'); this.talkVia = null; }
+      try { await this.ptt.start(); } catch {
+        // never prompt inside VR: say how to fix it instead
+        toast(micWasRefused() ? 'The microphone was not allowed. Leave VR, allow it for this site, then enter VR again.' : 'The microphone is not available. Leave VR and enter again to turn voice on.', 'bad');
+        this.talkVia = null;
+      }
       return;
     }
     if (!this.ptt.on) return;
@@ -659,6 +668,7 @@ class VrApp {
     this.stopSpeaker?.();
     this.speaker.stop();
     this.ptt.dispose();
+    releaseMic();
     for (const u of this.unsub) u();
     // leaving VR mid demo tour ends it (the real task comes back); the required study tour carries on
     if (this.tour.active && !useApp.getState().tour?.required) this.tour.finish(false);

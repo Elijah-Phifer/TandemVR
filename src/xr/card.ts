@@ -33,6 +33,17 @@ function card(title: string, body: string, button: string | null, onClick?: () =
   document.body.append(el);
 }
 export function hideCard() { el?.remove(); el = null; }
+/**
+ * After a permission prompt the Enter VR press no longer counts as a click, and browsers only start VR from one.
+ * Everything is allowed by now, so one more press goes straight in.
+ */
+export function showReadyCard(mic: 'ok' | 'refused' | 'unused') {
+  card(mic === 'refused' ? 'Microphone not allowed' : 'Ready for VR',
+    mic === 'refused'
+      ? 'Voice questions will be off in VR; you can type with the virtual keyboard instead. To use voice, allow the microphone for this site and press Enter VR again.'
+      : 'Thanks, everything VR needs is allowed, so nothing will interrupt you in the headset. Press Enter VR to go in.',
+    mic === 'refused' ? 'Enter VR without voice' : 'Enter VR', () => undefined);
+}
 
 export async function mountVrCard() {
   if (await xrSupported()) card('Tandem in VR', 'Program the robot cell with your hands, standing next to it. Put on your headset and press Enter VR.', 'Enter VR', () => undefined);
