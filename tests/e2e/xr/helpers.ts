@@ -22,7 +22,7 @@ export async function enterVr(page: Page, url: string) {
 }
 /** Point the right controller at a panel widget and pull the trigger. */
 export async function press(page: Page, panel: string, hit: string, hand: 'left' | 'right' = 'right') {
-  try { await expect.poll(() => xr(page, 'widget', panel, hit).then((w) => !!w), { timeout: 30_000, message: `${panel}/${hit} visible` }).toBe(true); }
+  try { await expect.poll(() => xr(page, 'widget', panel, hit).then((w) => !!w), { timeout: 90_000, message: `${panel}/${hit} visible` }).toBe(true); }
   catch (e) {
     const info = await page.evaluate(async (id) => { const a = await (window as unknown as { __tandemXR: { app(): Promise<{ panels: { id: string; group: { visible: boolean }; hits: { id: string }[] }[]; tour: { active: boolean; index: number } } | null> } }).__tandemXR.app(); const p = a?.panels.find((x) => x.id === id); return { inVr: !!a, visible: p?.group.visible, hits: p?.hits.map((h) => h.id), tour: a ? { active: a.tour.active, index: a.tour.index } : null, frameError: (a as unknown as { frameError?: string } | null)?.frameError?.slice(0, 600) }; }, panel);
     throw new Error(`${(e as Error).message}\n${JSON.stringify(info)}`, { cause: e });

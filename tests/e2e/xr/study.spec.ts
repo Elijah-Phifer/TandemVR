@@ -44,6 +44,8 @@ test('VR study: Enter VR card, VR tour with a voice question, logged input tags'
   await page.getByTestId('vr-card-enter').click();
   await expect.poll(() => page.evaluate(async () => !!(await (window as unknown as { __tandemXR: { app(): Promise<unknown> } }).__tandemXR.app())), { timeout: 60_000 }).toBe(true);
   await expect(page.getByTestId('vr-card')).toHaveCount(0);
+  // the first XR frames compile shaders (20 s+ with software WebGL in CI); the tour panel draws its buttons then
+  await frames(page, 10);
   await app(page, `T.host.setSpeed(10); return null;`);
   expect(await app<string>(page, `return T.useApp.getState().taskId;`)).toBe('tour-practice');
 
