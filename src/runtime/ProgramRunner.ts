@@ -147,10 +147,10 @@ export class ProgramRunner {
     this.pump();
   }
 
-  /** Stop the program; the robot halts in place. */
+  /** Stop the program; the robot halts in place. `silent` (reset, task switch, a new run) skips the trace but still goes idle. */
   stop(silent = false) {
-    if (!this.worker) return;
-    if (silent) { this.teardown(); return; }
+    if (!this.worker) { if (this.state !== 'idle') this.setState('idle'); return; }
+    if (silent) { this.teardown(); this.setState('idle'); return; }
     this.end('stopped');
   }
 

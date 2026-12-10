@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { DEFAULT_DEMO_MODEL } from '../config';
-import type { Fault, PredicateResult, Target } from '../sim/types';
+import type { Fault, PredicateResult, Target, WaitInfo } from '../sim/types';
 import type { RunTrace } from '../runtime/protocol';
 import type { RunState } from '../runtime/ProgramRunner';
 import type { LaneState } from '../runtime/scheduler';
@@ -76,6 +76,8 @@ interface AppState {
   highlight: { line?: number; blockId?: string; lanes?: Record<string, { line?: number; blockId?: string }> };
   /** Multi-arm runs: what each arm's program is doing (for "Waiting for others" badges). */
   laneStates: Record<string, LaneState>;
+  /** What a running program is waiting for (io.waitFor), from `SimCore.waits()`; empty otherwise. */
+  waits: WaitInfo[];
   /** The arm that Jog, Positions, hand guide and Teach act on (robot id; "A" in single-arm cells). */
   arm: string;
   console: ConsoleLine[];
@@ -126,7 +128,7 @@ export interface GradeResult {
 
 export const useApp = create<AppState>((set) => ({
   route: 'app', landingMusic: false, mode: 'demo', study: null, taskIndex: 0, taskId: 'tut-jog-teach', armOverride: null,
-  workspaces: {}, runState: 'idle', speed: 1, highlight: {}, laneStates: {}, arm: 'A', console: [], lastTrace: null, fault: null,
+  workspaces: {}, runState: 'idle', speed: 1, highlight: {}, laneStates: {}, waits: [], arm: 'A', console: [], lastTrace: null, fault: null,
   predicates: [], grades: {}, grading: false, showGrade: false, passed: {}, showSuccess: false,
   jog: { mode: 'axes13', frame: 'base', step: 1 }, pendantScreen: 'home', agentOpen: false, handGuide: false, handGuideMode: 'translate', handGuideBlocked: false, showFrames: true,
   chats: {}, plans: {}, tour: null, tourDone: false, wsEpoch: 0, agentBusy: false, demoModel: DEFAULT_DEMO_MODEL, toasts: [], taskStartedAt: Date.now(), timeLeftSec: null,

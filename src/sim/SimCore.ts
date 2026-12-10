@@ -1,12 +1,12 @@
 import { DEG, I4, apply, invRigid, mul, pos, rotZ, toEulerXYZ, trans, type M4 } from './math/mat4';
-import type { AgentRobotView, AgentStateView, ArmDef, Fault, Pose, RobotBase, RobotCommand, RobotEvent, RobotState, SceneDef, SimState, StepResult, Target, TargetRef } from './types';
+import type { AgentRobotView, AgentStateView, ArmDef, Fault, Pose, RobotBase, RobotCommand, RobotEvent, RobotState, SceneDef, SimState, StepResult, Target, TargetRef, WaitInfo } from './types';
 import { fk } from './kinematics/fk';
 import { poseToM4 } from './kinematics/arm';
 import { restartSeeds, solveIK } from './kinematics/ik';
 import { fixtureBoxes, objectSamplePoints, type OBB } from './collision/shapes';
 import { capsulesClash, checkCollision, pointsInCapsules, worldCapsules, type Capsule } from './collision/check';
 import { isFault, planMoveJ, planMoveL, planSyncMove, sampleTrajectory, type SyncArm, type Trajectory } from './planner/motion';
-import { dropObject, findGraspable, holdersOf, objFromDef, tiltOf } from './world/objects';
+import { dropObject, findGraspable, holdersOf, isHeld, objFromDef, tiltOf } from './world/objects';
 import { stepConveyors } from './world/conveyor';
 import { stepPouring } from './world/pour';
 import { stepSensors } from './world/sensors';
@@ -499,6 +499,27 @@ export class SimCore {
       gripper: r.gripperOpen ? 'open' : 'closed', holding: r.holding?.id ?? null,
     };
   }
+  /** Robots blocked on io.waitFor, and whether the input can still change. Only arms that are all waiting or idle
+   *  count as stuck, since a working arm may still switch the conveyor on. */
+  waits(): WaitInfo[] {
+    const s = this.s;
+    const out: WaitInfo[] = [];
+    const othersWorking = (id: string) => this.robotIds.some((r) => r !== id && s.robots[r].active && s.robots[r].active!.cmd.op !== 'waitInput');
+    for (const id of this.robotIds) {
+      const c = s.robots[id].active?.cmd;
+      if (c?.op !== 'waitInput') continue;
+      const w: WaitInfo = { robot: id, input: c.name, value: c.value };
+      const conv = c.value === true ? this.scene.conveyors.find((v) => v.sensorInput === c.name) : undefined;
+      if (conv && s.inputs[c.name] !== true && !othersWorking(id)) {
+        const onBelt = s.objects.some((o) => o.onConveyor === conv.id && !isHeld(s, o.id));
+        if (!onBelt && s.conveyors[conv.id].spawned >= conv.spawn.count) w.stuck = { reason: 'out-of-parts', count: conv.spawn.count };
+        else if (s.outputs[conv.runOutput] !== true) w.stuck = { reason: 'conveyor-off', output: conv.runOutput };
+      }
+      out.push(w);
+    }
+    return out;
+  }
+
   agentView(): AgentStateView {
     const s = this.s;
     const r = (v: number) => Math.round(v * 1000);
@@ -512,6 +533,7 @@ export class SimCore {
       }),
       inputs: { ...s.inputs }, outputs: { ...s.outputs },
       lastFault: s.faults[s.faults.length - 1] ?? null,
+      ...(() => { const w = this.waits(); return w.length ? { waiting: w } : {}; })(),
     };
   }
 }

@@ -91,6 +91,8 @@ function suggestions() {
 
 type Pos = { left: number; top: number };
 const MARGIN = 12;
+/** Open below the top bar and the 3D view's banners (ghost preview, hand guiding), when the screen is tall enough. */
+const TOP_CLEAR = 128;
 /** Keep the whole window on screen (header first, if the viewport is shorter than the window). */
 function clamp(p: Pos, w: number, h: number): Pos {
   return { left: Math.max(MARGIN, Math.min(p.left, innerWidth - w - MARGIN)), top: Math.max(MARGIN, Math.min(p.top, innerHeight - h - MARGIN)) };
@@ -129,7 +131,7 @@ export function AgentDock() {
   useLayoutEffect(() => {
     if (!open) { setPos(null); return; }
     const { w, h } = size();
-    setPos(clamp({ left: Math.round((innerWidth - w) / 2), top: Math.round((innerHeight - h) / 2) }, w, h));
+    setPos(clamp({ left: Math.round((innerWidth - w) / 2), top: Math.max(TOP_CLEAR, Math.round((innerHeight - h) / 2)) }, w, h));
   }, [open]);
   useEffect(() => {
     if (!open) return;

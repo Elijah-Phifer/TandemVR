@@ -10,6 +10,7 @@ import { DEG, invRigid, mul, rotX, rotY, rotZ, trans, type M4 } from './sim/math
 import { poseToM4 } from './sim/kinematics/arm';
 import type { Fault, PredicateResult, Target } from './sim/types';
 import { ProgramRunner } from './runtime/ProgramRunner';
+import { waitHint } from './ui/waitText';
 import { consoleLog, currentWorkspace, laneTargets, toast, updateLane, updateWorkspace, useApp, type GradeResult, type Workspace } from './store';
 import type { ProgramSource } from './runtime/headless';
 import { sourceHash } from './runtime/headless';
@@ -33,7 +34,7 @@ class SimHost {
 
   constructor() {
     this.runner = new ProgramRunner(() => this.sim, {
-      onState: (s) => useApp.getState().set({ runState: s }),
+      onState: (s) => useApp.getState().set(s === 'idle' ? { runState: s, waits: [] } : { runState: s }),
       onHighlight: (line, blockId, lane) => useApp.getState().set((s) => {
         if (!this.sim.multi || !lane) return { highlight: { line, blockId } };
         if (line === undefined && blockId === undefined) return { highlight: {} };
@@ -79,11 +80,15 @@ class SimHost {
   reset() {
     this.runner.stop(true);
     this.endGrading();
+    this.restoreCell();
+    logEvent('scene_reset', {});
+  }
+  /** Put the cell back to the task's starting state (taught positions are kept). */
+  private restoreCell() {
     this.manual = false;
     this.buildSim();
-    useApp.getState().set({ fault: null, highlight: {}, showSuccess: false, showGrade: false });
+    useApp.getState().set({ fault: null, highlight: {}, showSuccess: false, showGrade: false, waits: [] });
     this.refreshPredicates(true);
-    logEvent('scene_reset', {});
   }
 
   setArm(armId: string | null) {
@@ -114,6 +119,7 @@ class SimHost {
   frame(dt: number) {
     if (this.runner.state !== 'idle') {
       this.runner.tick(dt);
+      this.updateWaits();
       if (this.sim.multi) {
         const ls = this.runner.laneStates();
         const cur = useApp.getState().laneStates;
@@ -127,6 +133,20 @@ class SimHost {
     const now = performance.now();
     if (now - this.lastPred > 200) { this.lastPred = now; this.refreshPredicates(); }
     for (const l of this.frameListeners) l(this.sim);
+  }
+
+  /** Robot + reason pairs already warned about in this run, so the console says it once. */
+  private warned = new Set<string>();
+  private updateWaits() {
+    const waits = this.runner.state === 'idle' ? [] : this.sim.waits();
+    const st = useApp.getState();
+    if (JSON.stringify(waits) !== JSON.stringify(st.waits)) st.set({ waits });
+    for (const w of waits) {
+      if (!w.stuck || this.warned.has(`${w.robot}:${w.stuck.reason}`)) continue;
+      this.warned.add(`${w.robot}:${w.stuck.reason}`);
+      const who = this.sim.multi ? `${this.sim.label(w.robot)}: ` : '';
+      consoleLog(`${who}${waitHint(w)}`, 'info', this.sim.simTime);
+    }
   }
 
   private refreshPredicates(force = false) {
@@ -191,11 +211,13 @@ class SimHost {
 
   // ---------------- runs
   private newRunId() { return `r${Date.now().toString(36)}${(++this.runCounter).toString(36)}`; }
-  /** Start a run from the cell's current state. `gradeRunId` is passed by grade() for its graded run. */
+  /** Start a run. Every run starts from the task's starting state, like Grade (which has already reset the cell and passes `gradeRunId`). */
   run(src: ProgramSource, gradeRunId?: string) {
+    const grade = !!gradeRunId;
+    if (!grade) { this.runner.stop(true); this.restoreCell(); }
     if (this.manual) { this.sim.stopNow(); this.manual = false; }
     this.syncTargets();
-    const grade = !!gradeRunId;
+    this.warned.clear();
     const runId = gradeRunId ?? this.newRunId();
     useApp.getState().set({ fault: null, showSuccess: false, showGrade: false, lastTrace: null, laneStates: {} });
     consoleLog('Run started', 'info', this.sim.simTime);

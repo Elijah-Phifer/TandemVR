@@ -3,6 +3,7 @@ import { useApp, type PendantScreen } from '../store';
 import { host } from '../simHost';
 import { programSource } from '../editor/program';
 import { Icon } from '../ui/icons';
+import { waitHint, waitStatus } from '../ui/waitText';
 import { AgentButton } from '../panels/ChatPanel';
 import { agentMode } from '../agent/controller';
 import { JogScreen } from './JogScreen';
@@ -22,6 +23,7 @@ export function Pendant() {
   const runState = useApp((s) => s.runState);
   const fault = useApp((s) => s.fault);
   const grading = useApp((s) => s.grading);
+  const waits = useApp((s) => s.waits);
   const idle = runState === 'idle';
 
   const run = () => {
@@ -38,8 +40,11 @@ export function Pendant() {
     return () => removeEventListener('keydown', onKey);
   }, []);
 
-  const status = grading ? (runState === 'paused' ? 'Grading (paused)' : 'Grading') : runState === 'running' || runState === 'stepping' ? 'Running' : runState === 'paused' ? 'Paused' : fault ? 'Protective stop' : 'Ready';
-  const pulse = runState === 'running' || runState === 'stepping' ? 'running' : runState === 'paused' ? 'paused' : fault ? 'fault' : '';
+  // a run blocked on io.waitFor says so instead of a bare "Running" while nothing moves (multi-arm: only when stuck; each lane shows its own state)
+  const wait = waits.find((w) => w.stuck) ?? (host.sim?.multi ? undefined : waits[0]);
+  const active = runState === 'running' || runState === 'stepping';
+  const status = grading ? (runState === 'paused' ? 'Grading (paused)' : 'Grading') : active ? (wait ? waitStatus(wait) : 'Running') : runState === 'paused' ? 'Paused' : fault ? 'Protective stop' : 'Ready';
+  const pulse = active ? (wait?.stuck ? 'paused' : 'running') : runState === 'paused' ? 'paused' : fault ? 'fault' : '';
   const inDock = DOCK.some((d) => d.id === screen);
 
   return (
@@ -52,7 +57,7 @@ export function Pendant() {
           <span className="pd-title">{TITLES[screen]}</span>
           <span className="grow" />
           {agentMode() !== 'off' && <AgentButton />}
-          <span className={`pd-state ${pulse}`}><span className={`pulse ${pulse}`} />{status}</span>
+          <span className={`pd-state ${pulse}`} title={active && wait ? waitHint(wait) : undefined}><span className={`pulse ${pulse}`} />{status}</span>
         </header>
         <div className="pd-body" data-tour="pendant-body">
           <div className={`pd-layer ${screen === 'program' ? '' : 'hidden'}`} aria-hidden={screen !== 'program'}><ProgramScreen /></div>
