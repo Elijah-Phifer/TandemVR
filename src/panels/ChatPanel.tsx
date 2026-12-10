@@ -7,7 +7,7 @@ import { Icon } from '../ui/icons';
 import { activeModel, agentFeatures, agentMode, decideProposal, previewProposal, sendToAgent, stopAgent } from '../agent/controller';
 import { BlockPicture, ClipView, PlanCard, PlanPin, VisualModal } from './ChatVisuals';
 import { onGhost } from '../view/ghost';
-import { CONFIG } from '../config';
+import { CONFIG, setPickedDemoModel } from '../config';
 import { BlocksPreview } from '../blocks/BlocksPreview';
 
 const DiffModal = lazy(() => import('../editor/DiffModal'));
@@ -16,6 +16,69 @@ const TOOL_LABEL: Record<string, string> = {
   search_docs: 'Searching the docs', dry_run: 'Testing a program in a hidden copy of the cell', propose_patch: 'Preparing a suggestion',
   show_blocks: 'Drawing the blocks', show_example: 'Finding an example', make_plan: 'Making a plan', preview_proposal: 'Playing a ghost preview',
 };
+/** Index of the latest user message (-1 if none). */
+function lastUserIndex(msgs: ChatMsg[]) {
+  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user') return i;
+  return -1;
+}
+/**
+ * The tool calls of the turn that msgs[i] belongs to, if msgs[i] is that turn's first tool call (with
+ * `scan`, the first tool call at or after i). `last`: it is the latest turn.
+ */
+function traceAt(msgs: ChatMsg[], i: number, scan = false): { steps: ChatMsg[]; last: boolean } | null {
+  let start = i;
+  if (scan) { while (start < msgs.length && msgs[start].role !== 'tool' && msgs[start].role !== 'user') start++; }
+  if (msgs[start]?.role !== 'tool') return null;
+  for (let j = start - 1; j >= 0 && msgs[j].role !== 'user'; j--) if (msgs[j].role === 'tool') return null;
+  const steps: ChatMsg[] = [];
+  let j = start;
+  for (; j < msgs.length && msgs[j].role !== 'user'; j++) if (msgs[j].role === 'tool') steps.push(msgs[j]);
+  return { steps, last: j === msgs.length };
+}
+const stepLabel = (m: ChatMsg) => TOOL_LABEL[m.tool?.name ?? ''] ?? m.tool?.name ?? 'Working';
+function duration(ms: number) {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+}
+
+/**
+ * One line per turn, like a chat assistant's "thinking" row: while the partner works it shows what it is
+ * doing right now; afterwards it collapses to a summary that expands into the full step-by-step trace.
+ */
+function ThinkingTrace({ steps, live }: { steps: ChatMsg[]; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  const running = [...steps].reverse().find((m) => m.tool?.status === 'running');
+  const failed = steps.filter((m) => m.tool?.status === 'error').length;
+  const t0 = steps[0]?.tool?.t0, t1 = steps[steps.length - 1]?.tool?.t1;
+  const summary = live ? (running ? stepLabel(running) : 'Thinking')
+    : t0 && t1 ? `Worked for ${duration(t1 - t0)}` : `Worked through ${steps.length} step${steps.length === 1 ? '' : 's'}`;
+  return (
+    <div className={`trace ${live ? 'live' : ''} ${open ? 'open' : ''}`}>
+      <button className="trace-head" onClick={() => setOpen(!open)} disabled={!steps.length} aria-expanded={open}
+        title={open ? 'Hide the steps' : 'Show every step the partner took'}>
+        {live ? <span className="spin" /> : <Icon.sparkle width={12} height={12} />}
+        <span key={summary} className="trace-label">{summary}</span>
+        {!live && steps.length > 0 && <span className="trace-count">{steps.length} step{steps.length === 1 ? '' : 's'}{failed ? `, ${failed} retried` : ''}</span>}
+        {steps.length > 0 && <Icon.chevron className="trace-chev" width={12} height={12} />}
+      </button>
+      {open && (
+        <ol className="trace-steps">
+          {steps.map((m) => (
+            <li key={m.id} className={m.tool?.status}>
+              <span className="trace-dot">{m.tool?.status === 'running' ? <span className="spin" /> : m.tool?.status === 'error' ? <Icon.x width={10} height={10} /> : <Icon.check width={10} height={10} />}</span>
+              <div>
+                <div className="trace-step">{stepLabel(m)}{m.tool?.t0 && m.tool.t1 ? <span className="trace-time">{duration(m.tool.t1 - m.tool.t0)}</span> : null}</div>
+                {m.tool?.detail && <div className="trace-detail">{m.tool.detail}</div>}
+                {m.tool?.status === 'error' && <div className="trace-detail err">{m.tool.note ? `Didn’t work: ${m.tool.note}` : 'Didn’t work, tried again'}</div>}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 function suggestions() {
   const f = agentFeatures();
   return [
@@ -28,6 +91,8 @@ function suggestions() {
 
 type Pos = { left: number; top: number };
 const MARGIN = 12;
+/** Open below the top bar and the 3D view's banners (ghost preview, hand guiding), when the screen is tall enough. */
+const TOP_CLEAR = 128;
 /** Keep the whole window on screen (header first, if the viewport is shorter than the window). */
 function clamp(p: Pos, w: number, h: number): Pos {
   return { left: Math.max(MARGIN, Math.min(p.left, innerWidth - w - MARGIN)), top: Math.max(MARGIN, Math.min(p.top, innerHeight - h - MARGIN)) };
@@ -66,7 +131,7 @@ export function AgentDock() {
   useLayoutEffect(() => {
     if (!open) { setPos(null); return; }
     const { w, h } = size();
-    setPos(clamp({ left: Math.round((innerWidth - w) / 2), top: Math.round((innerHeight - h) / 2) }, w, h));
+    setPos(clamp({ left: Math.round((innerWidth - w) / 2), top: Math.max(TOP_CLEAR, Math.round((innerHeight - h) / 2)) }, w, h));
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -124,7 +189,7 @@ export function ChatPanel({ dragProps, onCollapse }: { dragProps: DragProps; onC
         {am === 'qa' && <span className="chip" title="This session’s partner explains but does not edit">Q&amp;A</span>}
         <span className="spacer" />
         {mode === 'demo' ? (
-          <select className="field" style={{ height: 26, fontSize: 12 }} value={demoModel} onChange={(e) => set({ demoModel: e.target.value })} aria-label="Model">
+          <select className="field" style={{ height: 26, fontSize: 12 }} value={demoModel} onChange={(e) => { setPickedDemoModel(e.target.value); set({ demoModel: e.target.value }); }} aria-label="Model">
             {CONFIG.demoModels.map((m) => <option key={m} value={m}>{m}</option>)}
           </select>
         ) : <span className="chip" title="Model set by the study">{activeModel()}</span>}
@@ -141,7 +206,12 @@ export function ChatPanel({ dragProps, onCollapse }: { dragProps: DragProps; onC
               <div className="suggestions">{suggestions().map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}</div>
             </div>
           )}
-          {msgs.map((m) => {
+          {msgs.map((m, i) => {
+            // A turn's tool calls fold into one thinking trace, drawn where the first one was.
+            if (m.role === 'tool') {
+              const t = traceAt(msgs, i);
+              return t ? <ThinkingTrace key={m.id} steps={t.steps} live={busy && t.last && msgs[msgs.length - 1]?.role !== 'assistant'} /> : null;
+            }
             if (m.role === 'user') return <div key={m.id} className="msg user">{m.text}</div>;
             if (m.role === 'assistant') return <div key={m.id} className="msg assistant"><Markdown text={m.text || '…'} /></div>;
             if (m.role === 'error') return <div key={m.id} className="msg assistant" style={{ borderColor: 'rgba(239,75,95,.35)', color: '#8f1527' }}>{m.text}</div>;
@@ -152,9 +222,6 @@ export function ChatPanel({ dragProps, onCollapse }: { dragProps: DragProps; onC
               </div>
             );
             if (m.role === 'plan' && m.planId) return <PlanCard key={m.id} planId={m.planId} />;
-            if (m.role === 'tool') return (
-              <div key={m.id} className="tool-pill">{m.tool?.status === 'running' ? <span className="spin" /> : m.tool?.status === 'error' ? <Icon.x width={11} height={11} /> : <Icon.check width={11} height={11} />}{TOOL_LABEL[m.tool?.name ?? ''] ?? m.tool?.name}</div>
-            );
             const p = m.proposal!;
             return (
               <div key={m.id} className={`proposal ${p.status}`}>
@@ -176,15 +243,15 @@ export function ChatPanel({ dragProps, onCollapse }: { dragProps: DragProps; onC
               </div>
             );
           })}
-          {/* the model also thinks between tool calls: keep showing it until text streams in */}
-          {busy && !msgs.some((m) => m.role === 'tool' && m.tool?.status === 'running') && msgs[msgs.length - 1]?.role !== 'assistant' && <div className="tool-pill"><span className="spin" /> Thinking</div>}
+          {/* before the turn's first tool call the model is still thinking: show the trace line already */}
+          {busy && msgs[msgs.length - 1]?.role !== 'assistant' && !traceAt(msgs, lastUserIndex(msgs) + 1, true) && <ThinkingTrace steps={[]} live />}
         </div>
         <div className="chat-input">
           <div className="box">
             <textarea rows={1} value={text} placeholder={am === 'suggest' ? 'Ask, or say “help me pick the part”…' : 'Ask a question…'} aria-label="Message the AI partner"
               onChange={(e) => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = Math.min(140, e.target.scrollHeight) + 'px'; }}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />
-            {busy ? <button className="send" style={{ background: 'linear-gradient(180deg,#ff8a98,#d63047)' }} onClick={stopAgent} aria-label="Stop"><Icon.stop width={12} height={12} /></button>
+            {busy ? <button className="send" style={{ background: 'linear-gradient(180deg,#ff8a98,#d63047)' }} onClick={stopAgent} aria-label="Stop the AI partner" title="Stop the AI partner's reply"><Icon.stop width={12} height={12} /></button>
               : <button className="send" disabled={!text.trim()} onClick={() => send()} aria-label="Send"><Icon.send width={15} height={15} /></button>}
           </div>
         </div>

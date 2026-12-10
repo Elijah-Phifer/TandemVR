@@ -50,10 +50,11 @@ export async function handleLlm(req: Request, res: Response, apiKey: string) {
     keys = [`uid:${uid}`];
   } else {
     if (typeof body.model !== 'string' || !cfg.demoModels.includes(body.model)) return void fail(res, 400, 'model_not_allowed', { allowed: cfg.demoModels });
-    const ip = `ip:${ipHash(clientIp(req))}`;
+    const hash = ipHash(clientIp(req));
+    const ip = `ip:${hash}`;
+    const unlimited = Array.isArray(cfg.unlimitedIpHashes) && cfg.unlimitedIpHashes.includes(hash);
     const quota = await checkAndCount(db, [
-      { key: `uid:${uid}`, ...cfg.limits.demo },
-      { key: ip, ...cfg.limits.demo },
+      ...(unlimited ? [] : [{ key: `uid:${uid}`, ...cfg.limits.demo }, { key: ip, ...cfg.limits.demo }]),
       { key: 'demo:global', requests: Number.MAX_SAFE_INTEGER, tokens: cfg.demoDailyTokenBudget },
     ]);
     if (quota) return void fail(res, 429, 'quota', { scope: quota });

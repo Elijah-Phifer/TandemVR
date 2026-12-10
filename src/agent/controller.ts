@@ -33,15 +33,46 @@ export const activeModel = () => { const s = useApp.getState(); return s.mode ==
 export const agentFeatures = (): AgentFeatures => { const s = useApp.getState(); return s.mode === 'study' ? s.study?.features ?? NO_FEATURES : ALL_FEATURES; };
 export const agentConfigured = () => !!CONFIG.llmProxyUrl;
 
+/**
+ * The task the running turn belongs to. Its messages always go to that task's chat, even if the user has
+ * switched tasks since (the turn is stopped then, but its last messages still arrive).
+ */
+let turnTask: string | null = null;
+const chatTask = (s: { taskId: string }) => turnTask ?? s.taskId;
 function pushMsg(m: ChatMsg) {
-  useApp.getState().set((s) => ({ chats: { ...s.chats, [s.taskId]: [...(s.chats[s.taskId] ?? []), m] } }));
+  useApp.getState().set((s) => { const t = chatTask(s); return { chats: { ...s.chats, [t]: [...(s.chats[t] ?? []), m] } }; });
 }
 /** Visuals/plans made by a tool are shown after that tool's status pill (flushed in onToolEnd). */
 let pendingVisuals: ChatMsg[] = [];
 function pushVisual(m: ChatMsg) { pendingVisuals.push(m); }
 function flushVisuals() { const q = pendingVisuals; pendingVisuals = []; q.forEach(pushMsg); }
 function patchMsg(id: string, p: Partial<ChatMsg> | ((m: ChatMsg) => Partial<ChatMsg>)) {
-  useApp.getState().set((s) => ({ chats: { ...s.chats, [s.taskId]: (s.chats[s.taskId] ?? []).map((m) => (m.id === id ? { ...m, ...(typeof p === 'function' ? p(m) : p) } : m)) } }));
+  useApp.getState().set((s) => { const t = chatTask(s); return { chats: { ...s.chats, [t]: (s.chats[t] ?? []).map((m) => (m.id === id ? { ...m, ...(typeof p === 'function' ? p(m) : p) } : m)) } }; });
+}
+
+const clipText = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+/** One short line for the thinking trace: what a tool call was about. */
+function toolDetail(name: string, args: unknown): string | undefined {
+  const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? clipText(v.trim(), 90) : undefined);
+  switch (name) {
+    case 'search_docs': return str(a.query) && `“${str(a.query)}”`;
+    case 'make_plan': return str(a.title);
+    case 'dry_run': return a.from === 'current' ? 'from where the robot is now' : 'from the start of the task';
+    case 'propose_patch': return str(a.explanation);
+    case 'show_blocks': case 'show_example': return str(a.caption);
+    default: return undefined;
+  }
+}
+/** Why a tool call failed, in one line (tool errors come back as {"error": …} or "Error: …"). */
+function toolError(output: string): string {
+  let msg = output.trim();
+  try { const j = JSON.parse(msg) as { error?: unknown }; if (j && typeof j.error === 'string') msg = j.error; } catch { /* plain text */ }
+  msg = msg.replace(/^Error:\s*/, '');
+  // schema errors: "Received tool input did not match expected schema\n\n✖ Invalid input: …\n  → at steps[0].check"
+  const issue = /✖\s*(.+)\n\s*→ at (.+)/.exec(msg);
+  if (issue) return clipText(`${issue[1].trim()} (at ${issue[2].trim()})`, 160);
+  return clipText(msg.split('\n')[0], 160);
 }
 
 /** The user's latest Grade, as the agent may see it (the same thing the Task screen shows). */
@@ -197,7 +228,8 @@ function makeBridge(): AgentBridge {
       st.set((s) => ({ plans: { ...s.plans, [s.taskId]: plan } }));
       pushVisual({ id: nid(), role: 'plan', text: title, planId: plan.id });
       logEvent('agent_plan', { planId: plan.id, title, steps: plan.steps.map((x) => ({ text: x.text, check: x.check })) });
-      return { shownToUser: true, planId: plan.id, note: 'The checklist is pinned in the chat and ticks itself off. Introduce it in one sentence; do not list the steps again.' };
+      // no plan id for the model: small models echo it to the user ("Plan ID: plan…")
+      return { shownToUser: true, note: 'The checklist is pinned at the top of the chat and ticks itself off. Introduce it in one sentence; do not list the steps again.' };
     },
     previewProposal: async ({ proposalId }) => {
       const msgs = useApp.getState().chats[useApp.getState().taskId] ?? [];
@@ -260,6 +292,13 @@ export async function sendToAgent(text: string) {
   }
   st.set({ agentBusy: true });
   abort = new AbortController();
+  const turnAbort = abort;
+  turnTask = taskId;
+  pendingVisuals = [];
+  // The turn's tools read and test the *current* task's cell and program, so a task switch makes the rest of
+  // the turn meaningless (and its proposal would apply to the wrong task): stop it.
+  let switchedAway = false;
+  const unsubscribe = useApp.subscribe((s) => { if (s.taskId !== taskId && !switchedAway) { switchedAway = true; turnAbort.abort(); } });
   const ws = currentWorkspace();
   const sim = host.sim;
   const system = vrPromptAddendum(systemPrompt({ // TandemVR: adds the VR section only on the VR platform
@@ -291,13 +330,12 @@ export async function sendToAgent(text: string) {
       current = null;
       shownThisTurn = true;
       const mid = nid(); toolMsgs.set(id, mid); toolStart.set(id, performance.now());
-      pushMsg({ id: mid, role: 'tool', text: '', tool: { name, status: 'running' } });
-      void args;
+      pushMsg({ id: mid, role: 'tool', text: '', tool: { name, status: 'running', detail: toolDetail(name, args), t0: Date.now() } });
     },
     onToolEnd: (id: string, name: string, output: string) => {
       const mid = toolMsgs.get(id);
       const isErr = /^\s*(\{"error"|Error)/.test(output);
-      if (mid) patchMsg(mid, { tool: { name, status: isErr ? 'error' : 'done' } });
+      if (mid) patchMsg(mid, (m) => ({ tool: { ...m.tool!, name, status: isErr ? 'error' : 'done', t1: Date.now(), ...(isErr ? { note: toolError(output) } : {}) } }));
       flushVisuals();
       logEvent('agent_tool_call', { name, result: output.slice(0, 4000), durationMs: Math.round(performance.now() - (toolStart.get(id) ?? performance.now())), promptVersion: PROMPT_VERSION });
     },
@@ -333,7 +371,10 @@ export async function sendToAgent(text: string) {
     }
   } catch (e) {
     const err = e as Error & { status?: number; error?: { error?: string } };
-    if (err.name === 'AbortError') pushMsg({ id: nid(), role: 'error', text: 'Stopped.' });
+    if (err.name === 'AbortError' || turnAbort.signal.aborted) {
+      pushMsg({ id: nid(), role: 'error', text: switchedAway ? 'Stopped because you switched tasks. Ask again here when you come back.' : 'Stopped.' });
+      if (switchedAway) logEvent('agent_error', { reason: 'task_switched', model });
+    }
     else {
       const status = err.status ?? (err as unknown as { response?: { status?: number } }).response?.status;
       const text = status === 429 ? 'You’ve reached the AI partner’s usage limit for today. The simulator keeps working — try again tomorrow.'
@@ -344,7 +385,9 @@ export async function sendToAgent(text: string) {
       logEvent('agent_error', { status, message: err.message });
     }
   } finally {
-    flushVisuals();
+    unsubscribe();
+    if (switchedAway) pendingVisuals = []; else flushVisuals();
+    turnTask = null;
     useApp.getState().set({ agentBusy: false });
     abort = null;
   }

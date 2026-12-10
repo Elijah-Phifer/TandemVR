@@ -245,6 +245,13 @@ export interface PredicateResult { label: string; pass: boolean; detail?: string
 
 // ---------------- Agent view ----------------
 export interface AgentRobotView { arm: string; jointsDeg: number[]; tcp: Pose; gripper: 'open' | 'closed'; holding: string | null }
+/** A robot whose program is blocked on io.waitFor. `stuck` says why the input can never change on its own:
+ *  the conveyor feeding that sensor has delivered all its parts, or it is switched off. */
+export interface WaitInfo {
+  robot: string; input: string; value: boolean | string;
+  stuck?: { reason: 'out-of-parts'; count: number } | { reason: 'conveyor-off'; output: string };
+}
+
 export interface AgentStateView {
   simTimeSec: number;
   robot: AgentRobotView;
@@ -254,4 +261,6 @@ export interface AgentStateView {
   inputs: Record<string, boolean | string>;
   outputs: Record<string, boolean | string>;
   lastFault: Fault | null;
+  /** Only while a program is waiting on an input. */
+  waiting?: WaitInfo[];
 }

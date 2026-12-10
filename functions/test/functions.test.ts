@@ -6,6 +6,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+/** The emulated function's salt (functions/.env.demo-tandem), so the test can hash IPs the same way. */
+const IP_SALT = /^IP_SALT=(.*)$/m.exec(readFileSync(new URL('../.env.demo-tandem', import.meta.url), 'utf8'))?.[1].trim() ?? 'tandem';
 
 const PROJECT = 'demo-tandem';
 const FN = `http://127.0.0.1:5001/${PROJECT}/us-central1`;
@@ -20,8 +24,8 @@ async function anonToken(): Promise<{ token: string; uid: string }> {
   const j = await r.json() as { idToken: string; localId: string };
   return { token: j.idToken, uid: j.localId };
 }
-const chat = (token: string | null, model: string, origin = 'http://localhost:5173') => fetch(`${FN}/llmProxy/v1/chat/completions`, {
-  method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, ...(token ? { 'X-Firebase-Token': token } : {}) },
+const chat = (token: string | null, model: string, origin = 'http://localhost:5173', ip?: string) => fetch(`${FN}/llmProxy/v1/chat/completions`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, ...(token ? { 'X-Firebase-Token': token } : {}), ...(ip ? { 'X-Forwarded-For': ip } : {}) },
   body: JSON.stringify({ model, messages: [{ role: 'user', content: 'hello' }], stream: true }),
 });
 const redeem = (token: string, code: string) => fetch(`${FN}/redeemCode`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Firebase-Token': token }, body: JSON.stringify({ code }) });
@@ -73,6 +77,19 @@ describe('llmProxy', () => {
     const { token } = await anonToken();
     for (let i = 0; i < 2; i++) { const r = await chat(token, 'gpt-5-mini'); expect(r.status).toBe(200); await r.text(); }
     expect((await chat(token, 'gpt-5-mini')).status).toBe(429);
+  });
+  it('exempts allowlisted IP hashes from the per-uid and per-IP caps, but not the global budget', async () => {
+    const ip = '203.0.113.7';
+    const hash = createHash('sha256').update(`${IP_SALT}:${ip}`).digest('hex').slice(0, 24);
+    await db.doc('config/llm').set({ limits: { demo: { requests: 1, tokens: 1e9 }, study: { requests: 50, tokens: 1e9 } }, unlimitedIpHashes: [hash] }, { merge: true });
+    const { token } = await anonToken();
+    for (let i = 0; i < 3; i++) { const r = await chat(token, 'gpt-5-mini', undefined, ip); expect(r.status).toBe(200); await r.text(); }
+    const other = await anonToken();
+    for (let i = 0; i < 1; i++) { const r = await chat(other.token, 'gpt-5-mini', undefined, '198.51.100.9'); expect(r.status).toBe(200); await r.text(); }
+    expect((await chat(other.token, 'gpt-5-mini', undefined, '198.51.100.9')).status).toBe(429);
+    await db.doc('config/llm').set({ demoDailyTokenBudget: 100 }, { merge: true });
+    await new Promise((res) => setTimeout(res, 300));
+    expect((await chat(token, 'gpt-5-mini', undefined, ip)).status).toBe(429);
   });
   it('enforces the global demo token budget for fresh users (429)', async () => {
     await db.doc('config/llm').set({ demoDailyTokenBudget: 100 }, { merge: true });

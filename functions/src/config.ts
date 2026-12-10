@@ -6,6 +6,11 @@ export interface LlmConfig {
   limits: { demo: { requests: number; tokens: number; audioSeconds?: number }; study: { requests: number; tokens: number; audioSeconds?: number } };
   demoDailyTokenBudget: number;
   maxOutputTokens: number;
+  /**
+   * Salted IP hashes (same hash as usage/ip:* docs) exempt from the per-user and per-IP demo limits, e.g. the
+   * study team's own machines. Stored hashed so no raw IP sits in Firestore. The global demo budget still applies.
+   */
+  unlimitedIpHashes: string[];
   /** TandemVR voice (SPEC-VR §9.2): kill switch and models for /v1/audio/*. */
   voice?: { enabled?: boolean; ttsVoice?: string; sttModel?: string; ttsModel?: string };
   demoDailyAudioSeconds?: number;
@@ -16,6 +21,7 @@ export const DEFAULT_CONFIG: LlmConfig = {
   limits: { demo: { requests: 40, tokens: 150_000, audioSeconds: 600 }, study: { requests: 600, tokens: 3_000_000, audioSeconds: 3600 } },
   demoDailyTokenBudget: 3_000_000,
   maxOutputTokens: 4000,
+  unlimitedIpHashes: [],
   voice: { enabled: true, ttsVoice: 'alloy', sttModel: 'gpt-4o-mini-transcribe', ttsModel: 'gpt-4o-mini-tts' },
   demoDailyAudioSeconds: 36_000,
 };
