@@ -505,14 +505,15 @@ class VrApp {
         if (panel.pointerDown(p.id, x, y, p)) this.hitSpecial(panel, p, p.id, x, y, hit.distance);
       }
       if (p.select.up) panel.pointerUp(p.id, x, y, p);
-      // thumbstick scrolls the hovered panel
-      if (Math.abs(p.stickY) > 0.3 && !dominant) panel.scrollBy(p.stickY * 18);
+      // thumbstick up / down scrolls the hovered panel (either hand) when it has something to scroll
+      const scrolls = panel.canScroll();
+      if (scrolls && Math.abs(p.stickY) > 0.3) panel.scrollBy(p.stickY * 18);
       p.hitDist = hit.distance;
       p.cursor.visible = true;
       p.cursor.position.copy(hit.point);
       p.cursor.lookAt(p.origin);
       this.showTip(panel.hitAt(x, y)?.tip ?? '', hit.point);
-      if (dominant) this.locomotion(p, false);
+      if (dominant) this.locomotion(p, false, scrolls);
       return;
     }
     if (prev) { prev.pointerLeave(p.id, p); this.hover.delete(p.id); }
@@ -583,7 +584,8 @@ class VrApp {
   }
 
   /** Teleport (thumbstick forward, or a hand pinch held on the floor), snap turn (thumbstick sideways). */
-  private locomotion(p: Pointer, floorOk: boolean) {
+  /** `noTeleport`: the stick is scrolling the panel under the ray (snap turn still works). */
+  private locomotion(p: Pointer, floorOk: boolean, noTeleport = false) {
     const aimFloor = () => {
       // stage plane y = 0 (the virtual floor); in world it's z = FLOOR_Z
       const o = this.rig.toStage(p.origin), e = this.rig.toStage(p.origin.clone().add(p.dir));
@@ -597,7 +599,7 @@ class VrApp {
       const latched = this.snapLatch.get(p.id) ?? false;
       if (!latched && Math.abs(p.stickX) > 0.75) { this.rig.snapTurn(-Math.sign(p.stickX) * vrPrefs.snapDeg); this.snapLatch.set(p.id, true); }
       if (latched && Math.abs(p.stickX) < 0.3) this.snapLatch.set(p.id, false);
-      if (p.stickY < -0.6) { this.teleportAim = { ptr: p, point: aimFloor(), since: 0 }; }
+      if (p.stickY < -0.6 && !noTeleport) { this.teleportAim = { ptr: p, point: aimFloor(), since: 0 }; }
       else if (this.teleportAim?.ptr === p) { const pt = this.teleportAim.point; this.teleportAim = null; if (pt) this.rig.teleport(pt); }
     } else if (floorOk) {
       if (p.select.down) this.teleportAim = { ptr: p, point: null, since: performance.now() };

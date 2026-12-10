@@ -29,6 +29,8 @@ export class ChatPanel extends Panel {
   speakerOf: (msgId: string) => string | undefined = () => undefined;
   draft = '';
   private stick = true;
+  /** The scroll value this panel last set itself, to tell a user scroll from following new messages. */
+  private lastScroll: number | undefined;
   constructor() { super({ id: 'chat', title: 'AI partner', w: 0.72, h: 0.9 }); }
 
   private msgs(): ChatMsg[] { const s = useApp.getState(); return s.chats[s.taskId] ?? []; }
@@ -52,6 +54,8 @@ export class ChatPanel extends Panel {
     const blocks = msgs.map((m) => this.layout(d, m, w));
     const total = blocks.reduce((a, b) => a + b.h + 16, 0) + (useApp.getState().agentBusy ? 60 : 0);
     const areaH = d.H - top - inputH - 20;
+    // follow new messages unless the user scrolled away (thumbstick, or dragging the list with the ray / a pinch)
+    if (this.scroll.chat !== this.lastScroll) this.stick = false;
     if (this.stick) this.scroll.chat = 1e9;
     const r = d.scrollArea('chat', x, top, w, areaH, total + 10, (t) => {
       let y = t;
@@ -59,6 +63,9 @@ export class ChatPanel extends Panel {
       if (useApp.getState().agentBusy && !msgs.some((m) => m.role === 'tool' && m.tool?.status === 'running')) d.chip(x, y + 6, 'Thinking...', T.violet, 22);
     });
     this.stick = r.cur >= r.max - 4;
+    this.lastScroll = this.scroll.chat;
+    // scrolled up: a button back to the newest message
+    if (!this.stick) d.button('chat-latest', x + w / 2 - 110, top + areaH - 70, 220, 56, 'Latest', { icon: 'down', tone: 'aqua', size: 22, click: () => { this.stick = true; this.scroll.chat = 1e9; this.lastScroll = 1e9; } });
     if (!msgs.length) d.wrap('Ask me anything about the task, the robot or your program. Hold the mic button (or A / X on a controller) and talk.', x + 10, top + 30, w - 20, { size: 25, color: T.ink3 });
     // input row
     const iy = d.H - inputH;

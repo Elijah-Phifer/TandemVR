@@ -98,6 +98,7 @@ export abstract class Panel {
   }
   redraw() {
     const c = this.ctx;
+    this.scrollMax = {};
     c.clearRect(0, 0, this.W, this.H);
     this.hits = [];
     const d = new Draw(c, this);
@@ -153,8 +154,15 @@ export abstract class Panel {
   }
   isHovered(id: string) { for (const v of this.hover.values()) if (v === id) return true; return false; }
   isPressed(id: string) { for (const v of this.pressed.values()) if (v.hit.id === id) return true; return false; }
-  /** Thumbstick scrolling while hovering. */
-  scrollBy(_dy: number) { /* panels with lists override */ }
+  /** How far each scroll area can scroll (from the last redraw). */
+  scrollMax: Record<string, number> = {};
+  /** Does anything on this panel scroll right now (so the thumbstick scrolls instead of moving the user)? */
+  canScroll() { return Object.values(this.scrollMax).some((m) => m > 0); }
+  /** Thumbstick scrolling while hovering: the panel's biggest scroll area (panels with special lists override). */
+  scrollBy(dy: number) {
+    const id = Object.entries(this.scrollMax).sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (id && this.scrollMax[id] > 0) this.scroll[id] = Math.min(this.scrollMax[id], Math.max(0, (this.scroll[id] ?? 0) + dy));
+  }
   /** Hit ids for tests and the tour (stable widget ids, like data-tour on desktop). */
   hitIds() { return this.hits.map((h) => h.id); }
   dispose() { this.tex.dispose(); this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); }
@@ -286,6 +294,7 @@ export class Draw {
     const max = Math.max(0, contentH - h);
     const cur = Math.min(max, Math.max(0, this.p.scroll[id] ?? 0));
     this.p.scroll[id] = cur;
+    this.p.scrollMax[id] = max;
     // drag anywhere in the area to scroll (registered first so widgets inside win)
     this.hit({ id: `__scroll:${id}`, x, y, w, h, drag: (e) => { this.p.scroll[id] = Math.min(max, Math.max(0, (this.p.scroll[id] ?? 0) - e.dy)); } });
     const c = this.c;
